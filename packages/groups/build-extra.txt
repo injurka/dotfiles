@@ -1,0 +1,10 @@
+chrpath
+patchelf
+perl
+python-defusedxml
+python-packaging
+sparsehash
+spirv-headers
+texinfo
+tk
+vulkan-headers

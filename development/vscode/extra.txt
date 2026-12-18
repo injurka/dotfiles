@@ -1,0 +1,5 @@
+alefragnani.project-manager
+apvarun.celestial
+ms-vscode.cpptools
+parthr2031.colorful-comments
+vitest.explorer

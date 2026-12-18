@@ -1,0 +1,12 @@
+cachyos-plymouth-bootanimation
+efibootmgr
+efitools
+limine
+limine-mkinitcpio-hook
+linux-cachyos
+linux-cachyos-headers
+linux-cachyos-lts
+linux-cachyos-lts-headers
+mkinitcpio
+os-prober
+plymouth

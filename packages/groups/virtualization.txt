@@ -1,0 +1,7 @@
+bridge-utils
+dnsmasq
+libvirt
+qemu-desktop
+tigervnc
+virt-manager
+virt-viewer

@@ -1,0 +1,2 @@
+spicetify-cli
+vlc-plugins-all

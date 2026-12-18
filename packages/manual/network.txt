@@ -1,0 +1,11 @@
+blueman
+bluez
+bluez-hid2hci
+bluez-libs
+bluez-obex
+bluez-utils
+iptables
+ufw
+ufw-extras
+wpa_supplicant
+xl2tpd

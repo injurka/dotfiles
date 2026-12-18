@@ -1,0 +1,16 @@
+accountsservice
+base
+cachyos-hooks
+cachyos-keyring
+cachyos-mirrorlist
+cachyos-rate-mirrors
+cachyos-settings
+cachyos-v3-mirrorlist
+cachyos-v4-mirrorlist
+chaotic-keyring
+chaotic-mirrorlist
+lib32-zlib-ng-compat
+reflector
+sddm
+sudo
+zlib-ng-compat

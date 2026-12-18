@@ -1,0 +1,9 @@
+cli
+desktop
+fonts
+apps
+browsers
+media
+audio
+dev
+editors

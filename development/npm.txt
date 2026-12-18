@@ -1,0 +1,5 @@
+@antfu/ni
+@konghayao/cn-font-split
+@mermaid-js/mermaid-cli
+firecrawl-cli
+npm-check-updates

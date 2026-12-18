@@ -1,0 +1,5 @@
+cachyos-gaming-applications
+cachyos-gaming-meta
+gamemode
+lib32-gamemode
+protonplus
