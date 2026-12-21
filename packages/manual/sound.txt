@@ -1,0 +1,4 @@
+alsa-plugins
+lib32-pipewire-jack
+pipewire-alsa
+pipewire-jack

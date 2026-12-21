@@ -1,0 +1,9 @@
+aylurs-gtk-shell
+dunst
+swaync
+waybar
+xfce4-panel
+xfce4-settings
+xfce4-terminal
+xfdesktop
+xfwm4

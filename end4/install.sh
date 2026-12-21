@@ -144,7 +144,9 @@ for relative in [Path(".config/hypr"), Path(".config/quickshell/ii"),
                  Path(".config/fish/conf.d/end4-git-aliases.fish"), Path("Wallpapers"),
                  Path(".local/bin/start-end4-hyprland")]:
     source = source_home / relative
-    candidates = [source] if source.is_file() else source.rglob("*") if source.is_dir() else []
+    candidates = [source] if source.is_file() else list(source.rglob("*")) if source.is_dir() else []
+    if relative == Path(".config/hypr"):
+        candidates.append(source / "monitors.lua")
     for item in candidates:
         if item.is_symlink():
             continue
@@ -184,7 +186,7 @@ if [[ "$DRY_RUN" == true ]]; then
   python3 "$ROOT/machine-profile.py"
   echo
   if [[ "$MODE" == "full" ]]; then
-    echo "Plan: run the pinned end-4 installer, back up existing settings, copy the saved snapshot, Fish Git aliases and Voice Assistance user service, remove retired anime files, install Maple Mono fonts and launcher, register the end-4 Wayland session, and configure display scale $MONITOR_SCALE."
+    echo "Plan: run the pinned end-4 installer, back up existing settings, copy the saved snapshot, Fish Git aliases and Voice Assistance user service, remove retired anime files, install Maple Mono, Inter if missing, Waywallen with Open Wallpaper Engine, and launcher, register the end-4 Wayland session, and configure display scale $MONITOR_SCALE."
   else
     echo "Plan: back up existing settings, copy the saved snapshot, Fish Git aliases and Voice Assistance user service, remove retired anime files, install Maple Mono fonts and launcher, and configure display scale $MONITOR_SCALE. System session registration is full-mode only."
   fi
@@ -244,6 +246,10 @@ echo "Existing settings backed up to: $backup"
 if [[ "$MODE" == "full" ]]; then
   echo "Running the end-4 setup. Review its package and service prompts."
   (cd "$upstream" && ./setup install)
+  if [[ "$(fc-match -f '%{family[0]}' Inter)" != Inter ]]; then
+    sudo pacman -S --needed inter-font
+  fi
+  python3 "$ROOT/waywallen/install.py"
 fi
 
 for relative in .config/hypr .config/quickshell/ii .config/illogical-impulse/config.json .config/systemd/user/voice-assistant.service .config/fish/conf.d/end4-git-aliases.fish Wallpapers .local/bin/start-end4-hyprland; do
@@ -293,7 +299,6 @@ cp -a -- "$FONT_SOURCE/." "$FONT_TARGET/"
 
 python3 - "$SOURCE_HOME" "$HOME" "$ORIGINAL_HOME" "$MONITOR_SCALE" <<'PY'
 from pathlib import Path
-import re
 import sys
 
 source_home = Path(sys.argv[1])
@@ -330,18 +335,7 @@ hypr = home / ".config/hypr"
     "-- Portable profile: automatically select connected displays.\n"
     "hl.monitor({ output = \"\", mode = \"preferred\", position = \"auto\", scale = " + scale + " })\n"
 )
-for name in ["custom/general.lua", "custom/personal-keybinds.lua", "hyprland.lua"]:
-    path = hypr / name
-    if path.exists():
-        content = path.read_text()
-        content = re.sub(r"^.*hl\.workspace_rule\(.*monitor\s*=.*\n", "", content, flags=re.M)
-        content = re.sub(r"^.*hl\.bind\(.*switch_monitors_(?:profile|size)\.sh.*\n", "", content, flags=re.M)
-        path.write_text(content)
-(hypr / "scripts/apply_monitors.sh").write_text(
-    "#!/usr/bin/env bash\n"
-    "echo \"Manual monitor profiles are disabled in this portable setup.\" >&2\n"
-    "exit 1\n"
-)
+
 PY
 
 command -v fc-cache >/dev/null || {

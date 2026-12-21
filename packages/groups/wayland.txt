@@ -1,0 +1,16 @@
+awww
+grim
+hyprpolkitagent
+qt5-graphicaleffects
+qt5-imageformats
+qt5-quickcontrols
+qt5-quickcontrols2
+qt5-wayland
+rofi
+swaylock-effects
+uwsm
+wl-clip-persist
+xorg-xdpyinfo
+xorg-xset
+xorg-xsetroot
+xorg-xwayland

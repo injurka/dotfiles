@@ -42,6 +42,27 @@ Variants {
         // Wallpaper
         property bool wallpaperIsVideo: Config.options.background.wallpaperPath.endsWith(".mp4") || Config.options.background.wallpaperPath.endsWith(".webm") || Config.options.background.wallpaperPath.endsWith(".mkv") || Config.options.background.wallpaperPath.endsWith(".avi") || Config.options.background.wallpaperPath.endsWith(".mov")
         property string wallpaperPath: wallpaperIsVideo ? Config.options.background.thumbnailPath : Config.options.background.wallpaperPath
+        property bool waywallenLayerActive: false
+
+        Timer {
+            interval: 1500
+            running: true
+            repeat: true
+            onTriggered: {
+                if (!waywallenProcess.running)
+                    waywallenProcess.running = true;
+            }
+        }
+
+        Process {
+            id: waywallenProcess
+            command: ["pgrep", "-f", "[/]waywallen-layer-shell"]
+            running: true
+            onExited: (exitCode, exitStatus) => {
+                bgRoot.waywallenLayerActive = exitCode === 0;
+            }
+        }
+
         property bool wallpaperSafetyTriggered: {
             const enabled = Config.options.workSafety.enable.wallpaper;
             const sensitiveWallpaper = (CF.StringUtils.stringListContainsSubstring(wallpaperPath.toLowerCase(), Config.options.workSafety.triggerCondition.fileKeywords));
@@ -130,8 +151,8 @@ Variants {
             // Wallpaper
             StyledImage {
                 id: wallpaper
-                visible: opacity > 0 && !blurLoader.active
-                opacity: (status === Image.Ready && !bgRoot.wallpaperIsVideo) ? 1 : 0
+                visible: opacity > 0 && !blurLoader.active && !bgRoot.waywallenLayerActive
+                opacity: (status === Image.Ready && !bgRoot.wallpaperIsVideo && !bgRoot.waywallenLayerActive) ? 1 : 0
                 cache: false
                 smooth: false
 
@@ -180,7 +201,7 @@ Variants {
                     return - bgRoot.parallaxTotalPixelsY * usedFractionY;
                 }
 
-                source: bgRoot.wallpaperSafetyTriggered ? "" : bgRoot.wallpaperPath
+                source: (bgRoot.wallpaperSafetyTriggered || bgRoot.waywallenLayerActive) ? "" : bgRoot.wallpaperPath
                 fillMode: Image.PreserveAspectCrop
                 Behavior on x {
                     NumberAnimation {

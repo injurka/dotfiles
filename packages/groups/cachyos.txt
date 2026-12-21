@@ -1,0 +1,11 @@
+cachyos-fish-config
+cachyos-hello
+cachyos-kernel-manager
+cachyos-micro-settings
+cachyos-packageinstaller
+cachyos-wallpapers
+cachyos-zsh-config
+debtap
+paru
+shelly
+yay

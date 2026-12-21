@@ -34,7 +34,7 @@
     "fonts": {
       "expressive": "Space Grotesk",
       "iconNerd": "JetBrains Mono NF",
-      "main": "Google Sans Flex",
+      "main": "Inter",
       "monospace": "JetBrains Mono NF",
       "numbers": "Google Sans Flex",
       "reading": "Readex Pro",
@@ -92,10 +92,10 @@
     },
     "thumbnailPath": "",
     "wallpaperCycle": {
-      "enabled": true,
+      "enabled": false,
       "intervalMinutes": 0
     },
-    "wallpaperPath": "/home/injurka/Wallpapers/Cat Latte - cloud.png",
+    "wallpaperPath": "/home/injurka/Wallpapers/Cat Latte - flower.jpg",
     "widgets": {
       "clock": {
         "cookie": {
@@ -114,7 +114,7 @@
         },
         "digital": {
           "adaptiveAlignment": true,
-          "animateChange": true,
+          "animateChange": false,
           "font": {
             "family": "Google Sans Flex",
             "roundness": 0,
@@ -132,8 +132,8 @@
           "text": ""
         },
         "showOnlyWhenLocked": false,
-        "style": "cookie",
-        "styleLocked": "cookie",
+        "style": "digital",
+        "styleLocked": "digital",
         "x": 589.359375,
         "y": 901.09765625
       },

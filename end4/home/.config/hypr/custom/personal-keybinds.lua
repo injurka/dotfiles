@@ -21,9 +21,7 @@ hl.bind("SUPER + SHIFT + E", hl.dsp.exec_cmd("pkill -x rofi || hyde-shell rofila
 hl.bind("SUPER + SHIFT + S", hl.dsp.global("quickshell:regionScreenshot"), { description = "Utilities: Screen snip" })
 hl.bind("SUPER + ALT + S", hl.dsp.exec_cmd("hyde-shell screenshot m"))
 
--- Переключение профилей монитора (HDR / Размер)
-hl.bind("SUPER + ALT + H", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/switch_monitors_profile.sh"))
-hl.bind("SUPER + ALT + M", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/switch_monitors_size.sh"))
+-- @profile:bindings
 
 
 -- Специальный воркспейс

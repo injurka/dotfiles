@@ -1,0 +1,7 @@
+amneziavpn-bin
+browsec-desktop
+codex-desktop-git
+deepfilternet-plugin-pipewire-bin
+docker-desktop
+svp-bin
+wechat-bin

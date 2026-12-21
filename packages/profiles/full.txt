@@ -1,0 +1,16 @@
+cli
+desktop
+fonts
+apps
+browsers
+media
+audio
+dev
+editors
+maintenance
+virtualization
+games
+cachyos
+wayland
+build-extra
+preview

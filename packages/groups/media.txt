@@ -1,0 +1,10 @@
+darktable
+ffmpeg
+gst-libav
+gst-plugin-pipewire
+gst-plugin-va
+gst-plugins-bad
+gst-plugins-ugly
+imagemagick
+libdvdcss
+mpv-full

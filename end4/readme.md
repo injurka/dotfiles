@@ -46,6 +46,10 @@ Git-алиасы из активной конфигурации Fish храня�
 остальные файлы конфигурации Fish не заменяются. Алиасы включены в резервную
 копию вместе с другими заменяемыми настройками.
 
+Основной шрифт интерфейса — Inter. Полная установка проверяет его через
+fontconfig и при необходимости ставит пакет `inter-font`. В режиме
+`--configs-only` установи его отдельно, если шрифт отсутствует.
+
 Maple Mono используется конфигурацией Quickshell, поэтому файлы TTF и
 `LICENSE.txt` находятся в репозитории. Установщик копирует их в
 `$XDG_DATA_HOME/fonts/MapleMono` (обычно `~/.local/share/fonts/MapleMono`),
@@ -63,6 +67,26 @@ SIL Open Font License 1.1; источник указан в `README.txt` ряд�
 вместе с Quickshell. Служба использует эту встроенную копию. Подготовка Bun,
 Vosk и локальных настроек описана в
 [README помощника](home/.config/quickshell/ii/scripts/voice-assistant/README.md).
+
+## Мониторы при обновлении
+
+[Профиль injurkapc](profiles/injurkapc/) применяется только на этом ПК
+с Microstep MPG321UX OLED на DP-1 и AOC Q27G2WG4 на DP-2.
+Для остальных конфигураций навык сохраняет первый снимок в
+`$XDG_STATE_HOME/end4-update/profiles/<hostname>/` (обычно под `~/.local/state`).
+Локальные настройки остаются приоритетными. Проверка без записи —
+`python3 end4/monitor-profile.py` из корня репозитория.
+
+## Живые обои
+
+Полная установка на x86_64 скачивает Waywallen 0.7.1 и Open Wallpaper Engine
+0.4.2 с проверкой SHA-256. Отдельный запуск из корня репозитория —
+`python3 end4/waywallen/install.py`. Существующие настройки и библиотека сохраняются.
+
+В новом профиле выбрана [Spooky halloween teabags ✧](https://sketchfab.com/3d-models/spooky-halloween-teabags-c8cfe0661df44e6ead4acda96ba80db9)
+от Moon ([CC BY-NC 4.0](waywallen/scene/license.txt)). Сцену воспроизводит
+встроенный glTF-модуль. Hyprland запускает Waywallen через 5 секунд после входа.
+До запуска и после выхода из Waywallen Quickshell показывает статичный фон.
 
 ## Полная установка на Arch Linux или CachyOS
 

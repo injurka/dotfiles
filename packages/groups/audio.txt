@@ -1,0 +1,6 @@
+alsa-utils
+calf
+easyeffects
+lsp-plugins-lv2
+pamixer
+pavucontrol

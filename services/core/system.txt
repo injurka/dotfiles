@@ -1,0 +1,7 @@
+fstrim.timer
+getty@.service
+paccache.timer
+remote-fs.target
+sddm.service
+systemd-timesyncd.service
+systemd-userdbd.socket

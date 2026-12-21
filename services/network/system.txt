@@ -1,0 +1,6 @@
+NetworkManager-dispatcher.service
+NetworkManager.service
+systemd-resolved-monitor.socket
+systemd-resolved-varlink.socket
+systemd-resolved.service
+ufw.service

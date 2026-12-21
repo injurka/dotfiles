@@ -1,0 +1,321 @@
+{
+  "version": 1,
+  "source_id": "sketchfab",
+  "remote_id": "c8cfe0661df44e6ead4acda96ba80db9",
+  "resource": "scene.gltf",
+  "preview": ".waywallen/preview",
+  "files": [
+    {
+      "path": "license.txt",
+      "bytes": 730
+    },
+    {
+      "path": "scene.bin",
+      "bytes": 3821288
+    },
+    {
+      "path": "scene.gltf",
+      "bytes": 439650
+    },
+    {
+      "path": "textures/gradient01_baseColor.png",
+      "bytes": 1341
+    },
+    {
+      "path": "textures/gradient03_baseColor.png",
+      "bytes": 1172
+    },
+    {
+      "path": "textures/gradient0_2_baseColor.png",
+      "bytes": 1175
+    },
+    {
+      "path": "textures/grid_baseColor.png",
+      "bytes": 1705
+    },
+    {
+      "path": ".waywallen/resources/environment/background.hdr",
+      "bytes": 529457
+    },
+    {
+      "path": ".waywallen/resources/environment/diffuse.hdr",
+      "bytes": 33328
+    },
+    {
+      "path": ".waywallen/resources/environment/brdf.hdr",
+      "bytes": 66609
+    },
+    {
+      "path": ".waywallen/resources/environment/specular-0.hdr",
+      "bytes": 2115634
+    },
+    {
+      "path": ".waywallen/resources/environment/specular-1.hdr",
+      "bytes": 529457
+    },
+    {
+      "path": ".waywallen/resources/environment/specular-2.hdr",
+      "bytes": 132657
+    },
+    {
+      "path": ".waywallen/resources/environment/specular-3.hdr",
+      "bytes": 33328
+    },
+    {
+      "path": ".waywallen/resources/environment/specular-4.hdr",
+      "bytes": 8495
+    },
+    {
+      "path": ".waywallen/resources/environment/specular-5.hdr",
+      "bytes": 2223
+    },
+    {
+      "path": ".waywallen/resources/environment/specular-6.hdr",
+      "bytes": 622
+    },
+    {
+      "path": ".waywallen/resources/environment/specular-7.hdr",
+      "bytes": 205
+    },
+    {
+      "path": ".waywallen/resources/environment/specular-8.hdr",
+      "bytes": 77
+    }
+  ],
+  "metadata": {
+    "wp_type": "gltf",
+    "title": "Spooky halloween teabags ✧",
+    "preview_url": "https://media.sketchfab.com/models/c8cfe0661df44e6ead4acda96ba80db9/thumbnails/09ef035c8af746318539bee88d386afd/9d632b2fcd334f8cacdebc149a0dce17.jpeg",
+    "description": "Even though it's unfortunately not halloween yet, I felt like making something spooky!! I love how cute the ghosts are in these teabags *:･ﾟ✧*:･ﾟ✧\n\nThe amazing concept is by Jeanette\n[Concept by](https://www.instagram.com/createdbyjz/?hl=en)\n\nProvided by Sketchfab\nAuthor: Moon\nModel: https://sketchfab.com/3d-models/spooky-halloween-teabags-c8cfe0661df44e6ead4acda96ba80db9\nLicense: Creative Commons Attribution-NonCommercial\nAuthor URL: https://sketchfab.com/Moon_solstice\nLicense URL: http://creativecommons.org/licenses/by-nc/4.0/\nAuthor must be credited. No commercial use.",
+    "tags": [
+      "tea",
+      "autodesk",
+      "cute",
+      "games",
+      "drawing",
+      "stars",
+      "scary",
+      "worm",
+      "Outline",
+      "Illustration",
+      "maya",
+      "cartoon",
+      "skull",
+      "zbrush",
+      "stylized",
+      "ghost",
+      "halloween",
+      "noai",
+      "teabags"
+    ],
+    "external_id": "c8cfe0661df44e6ead4acda96ba80db9",
+    "web_url": "https://sketchfab.com/3d-models/spooky-halloween-teabags-c8cfe0661df44e6ead4acda96ba80db9",
+    "size": 7719153,
+    "width": null,
+    "height": null,
+    "content_rating": "Everyone",
+    "attribution": {
+      "author": "Moon",
+      "author_url": "https://sketchfab.com/Moon_solstice",
+      "license": "Creative Commons Attribution-NonCommercial",
+      "license_url": "http://creativecommons.org/licenses/by-nc/4.0/",
+      "requirements": "Author must be credited. No commercial use."
+    },
+    "provider_data": {
+      "sketchfab": {
+        "adapter_version": 1,
+        "captured_at": 1797639704,
+        "environment": {
+          "background": {
+            "blur": 0.1,
+            "height": 128,
+            "size": 123534,
+            "uid": "36e3866aa03b4264bb82bf586c9033ac",
+            "width": 128
+          },
+          "brdf": {
+            "height": 128,
+            "size": 59987,
+            "uid": "788fb0aee90143c5b20bd680e880f494",
+            "width": 128
+          },
+          "name": "Industrial Room",
+          "source": "https://sketchfab.com/i/models/c8cfe0661df44e6ead4acda96ba80db9/environments?optimized=1",
+          "specular": {
+            "height": 256,
+            "size": 757527,
+            "uid": "c5c1fd15c562409eab2487534217b71c",
+            "width": 256
+          },
+          "uid": "9190e8da70694ef3b9d1d0c01541917e"
+        },
+        "model_id": "c8cfe0661df44e6ead4acda96ba80db9",
+        "profile": {
+          "camera": {
+            "clip_units": "world",
+            "position": [
+              7.730384899619489,
+              -0.38356061845285333,
+              0.14288009572665294
+            ],
+            "reference": "scene-root",
+            "target": [
+              -0.16992078512030126,
+              -0.4305095674688039,
+              0.4839575161069564
+            ],
+            "up": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "yfov": 0.14018656930216183
+          },
+          "directional_lights": [],
+          "display": {
+            "bloom": {
+              "intensity": 0.044444444444444446,
+              "radius": 0.7,
+              "threshold": 0.0
+            },
+            "brightness": 0.9888888888888889,
+            "contrast": 0.022222222222222143,
+            "exposure": 0.9666666666666667,
+            "fxaa": false,
+            "grain": {
+              "phase": 0.0,
+              "strength": 0.15
+            },
+            "sampling_scale": 1.0,
+            "saturation": 1.2333333333333334,
+            "sharpen": 0.0,
+            "tone_mapping": "linear"
+          },
+          "environment": {
+            "background": false,
+            "background_color": [
+              0.6444796819705821,
+              0.6104955708078648,
+              0.799102738014409
+            ],
+            "background_intensity": 1.0,
+            "basis": [
+              -0.5389614493995118,
+              -0.8423304316366454,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              -0.8423304316366454,
+              0.5389614493995118,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "ibl_intensity": 1.0,
+            "preprocessed": {
+              "background": ".waywallen/resources/environment/background.hdr",
+              "brdf": ".waywallen/resources/environment/brdf.hdr",
+              "brdf_filter": "nearest",
+              "diffuse": ".waywallen/resources/environment/diffuse.hdr",
+              "specular": [
+                ".waywallen/resources/environment/specular-0.hdr",
+                ".waywallen/resources/environment/specular-1.hdr",
+                ".waywallen/resources/environment/specular-2.hdr",
+                ".waywallen/resources/environment/specular-3.hdr",
+                ".waywallen/resources/environment/specular-4.hdr",
+                ".waywallen/resources/environment/specular-5.hdr",
+                ".waywallen/resources/environment/specular-6.hdr",
+                ".waywallen/resources/environment/specular-7.hdr",
+                ".waywallen/resources/environment/specular-8.hdr"
+              ],
+              "specular_lod_exponent": 0.5,
+              "specular_lod_scale": 5
+            },
+            "reference": "scene-root"
+          },
+          "point_lights": [],
+          "spot_lights": [],
+          "version": 2
+        },
+        "sections": {
+          "background": {
+            "status": "mapped"
+          },
+          "camera": {
+            "status": "mapped"
+          },
+          "environment": {
+            "reason": "environment-probe-shadow-unsupported",
+            "status": "partial"
+          },
+          "ground": {
+            "status": "disabled"
+          },
+          "lighting": {
+            "status": "disabled"
+          },
+          "materials": {
+            "reason": "export-material-binding-unavailable",
+            "status": "unsupported"
+          },
+          "orientation": {
+            "status": "mapped"
+          },
+          "post_process": {
+            "items": {
+              "bloom": {
+                "status": "mapped"
+              },
+              "chromaticAberration": {
+                "reason": "effect-unsupported",
+                "status": "unsupported"
+              },
+              "colorBalance": {
+                "status": "disabled"
+              },
+              "dof": {
+                "status": "disabled"
+              },
+              "fxaa": {
+                "reason": "runtime-triangle-dependent-default",
+                "status": "unsupported"
+              },
+              "grain": {
+                "status": "mapped"
+              },
+              "sharpen": {
+                "status": "mapped"
+              },
+              "ssao": {
+                "status": "disabled"
+              },
+              "ssr": {
+                "status": "disabled"
+              },
+              "taa": {
+                "reason": "effect-unsupported",
+                "status": "unsupported"
+              },
+              "toneMapping": {
+                "status": "mapped"
+              },
+              "vignette": {
+                "status": "disabled"
+              }
+            },
+            "reason": "some-effects-unavailable",
+            "status": "partial"
+          }
+        },
+        "source": "https://sketchfab.com/i/models/c8cfe0661df44e6ead4acda96ba80db9/options",
+        "version": 2
+      }
+    }
+  }
+}
