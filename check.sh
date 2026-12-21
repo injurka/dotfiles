@@ -13,6 +13,7 @@ done
 
 echo '[config]'
 config=${XDG_CONFIG_HOME:-$HOME/.config}
+python3 end4/qt6-fonts.py "$config"
 python3 end4/monitor-profile.py
 for file in fish/conf.d/end4-git-aliases.fish systemd/user/voice-assistant.service; do
     cmp -s "end4/home/.config/$file" "$config/$file" || echo "Отличается или отсутствует $file"

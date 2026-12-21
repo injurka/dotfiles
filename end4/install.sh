@@ -123,7 +123,7 @@ if [[ "$MODE" == "full" && (-e "$SESSION_TARGET" || -L "$SESSION_TARGET") ]]; th
 fi
 
 if [[ "$DRY_RUN" != true ]]; then
-  for relative in .config/hypr .config/quickshell/ii .config/illogical-impulse/config.json .config/systemd/user/voice-assistant.service .config/fish/conf.d/end4-git-aliases.fish Wallpapers .local/bin/start-end4-hyprland; do
+  for relative in .config/qt6ct/qt6ct.conf .config/hypr .config/quickshell/ii .config/illogical-impulse/config.json .config/systemd/user/voice-assistant.service .config/fish/conf.d/end4-git-aliases.fish Wallpapers .local/bin/start-end4-hyprland; do
     target="$HOME/$relative"
     if [[ -L "$target" ]]; then
       echo "Refusing to write through a symlink: $target" >&2
@@ -159,7 +159,8 @@ for relative in [Path(".config/hypr"), Path(".config/quickshell/ii"),
             if current == home:
                 break
             current = current.parent
-for current in (font_target, *font_target.parents):
+qt_config = home / ".config/qt6ct/qt6ct.conf"
+for current in (font_target, *font_target.parents, qt_config, *qt_config.parents):
     if current.is_symlink():
         print("Refusing to write through a symlink: " + str(current), file=sys.stderr)
         raise SystemExit(1)
@@ -186,9 +187,9 @@ if [[ "$DRY_RUN" == true ]]; then
   python3 "$ROOT/machine-profile.py"
   echo
   if [[ "$MODE" == "full" ]]; then
-    echo "Plan: run the pinned end-4 installer, back up existing settings, copy the saved snapshot, Fish Git aliases and Voice Assistance user service, remove retired anime files, install Maple Mono, Inter if missing, Waywallen with Open Wallpaper Engine, and launcher, register the end-4 Wayland session, and configure display scale $MONITOR_SCALE."
+    echo "Plan: run the pinned end-4 installer, back up existing settings, apply Qt 6 fonts, copy the saved snapshot, Fish Git aliases and Voice Assistance user service, remove retired anime files, install Maple Mono, Inter if missing, Waywallen with Open Wallpaper Engine, and launcher, register the end-4 Wayland session, and configure display scale $MONITOR_SCALE."
   else
-    echo "Plan: back up existing settings, copy the saved snapshot, Fish Git aliases and Voice Assistance user service, remove retired anime files, install Maple Mono fonts and launcher, and configure display scale $MONITOR_SCALE. System session registration is full-mode only."
+    echo "Plan: back up existing settings, apply Qt 6 fonts, copy the saved snapshot, Fish Git aliases and Voice Assistance user service, remove retired anime files, install Maple Mono fonts and launcher, and configure display scale $MONITOR_SCALE. System session registration is full-mode only."
   fi
   echo "No files, packages, or services were changed."
   exit 0
@@ -226,7 +227,7 @@ fi
 backup_root="$HOME/.local/state/end4-transfer-backups"
 mkdir -p "$backup_root"
 backup="$(mktemp -d "$backup_root/$(date +%Y%m%d-%H%M%S)-XXXXXX")"
-for relative in .config/hypr .config/quickshell/ii .config/illogical-impulse/config.json .config/systemd/user/voice-assistant.service .config/fish/conf.d/end4-git-aliases.fish Wallpapers .local/bin/start-end4-hyprland; do
+for relative in .config/qt6ct/qt6ct.conf .config/hypr .config/quickshell/ii .config/illogical-impulse/config.json .config/systemd/user/voice-assistant.service .config/fish/conf.d/end4-git-aliases.fish Wallpapers .local/bin/start-end4-hyprland; do
   target="$HOME/$relative"
   if [[ -e "$target" || -L "$target" ]]; then
     mkdir -p "$backup/$(dirname -- "$relative")"
@@ -251,6 +252,8 @@ if [[ "$MODE" == "full" ]]; then
   fi
   python3 "$ROOT/waywallen/install.py"
 fi
+
+python3 "$ROOT/qt6-fonts.py" --apply "$HOME/.config"
 
 for relative in .config/hypr .config/quickshell/ii .config/illogical-impulse/config.json .config/systemd/user/voice-assistant.service .config/fish/conf.d/end4-git-aliases.fish Wallpapers .local/bin/start-end4-hyprland; do
   source="$SOURCE_HOME/$relative"
