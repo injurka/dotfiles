@@ -215,7 +215,7 @@ Singleton {
                     property bool enabled: false
                     property int intervalMinutes: 30
                 }
-                property bool hideWhenFullscreen: true
+                property bool hideWhenFullscreen: false
                 property JsonObject parallax: JsonObject {
                     property bool vertical: false
                     property bool autoVertical: false

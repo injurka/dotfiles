@@ -112,185 +112,10 @@ RippleButton {
     }
 
     // Native Button input avoids the custom RippleButton MouseArea in scrolling content.
-    component MenuButton: Button {
-        id: control
-        property real buttonRadius: root.menuRadius
-        property color colBackground: Appearance.colors.colLayer1
-        property color colBackgroundHover: Appearance.colors.colLayer1Hover
-        property color colRipple: colBackgroundHover
-        property bool toggled: false
-        hoverEnabled: true
-        Accessible.name: ToolTip.text
-        padding: 0
-        background: Rectangle {
-            radius: control.buttonRadius
-            color: control.down ? Qt.darker(control.colBackgroundHover, 1.08)
-                : control.hovered ? control.colBackgroundHover : control.colBackground
-            border.width: control.activeFocus ? 1 : 0
-            border.color: Appearance.m3colors.m3primary
-        }
-        HoverHandler { cursorShape: Qt.PointingHandCursor }
-    }
 
-    component SectionHeader: RowLayout {
-        id: secHeader
-        property string title: ""
-        property string icon: ""
-        property string badge: ""
-        property color accent: Appearance.m3colors.m3onSurfaceVariant
-        Layout.fillWidth: true
-        Layout.topMargin: 8
-        Layout.bottomMargin: 0
-        spacing: 7
 
-        MaterialSymbol {
-            visible: secHeader.icon !== ""
-            renderType: Text.QtRendering
-            renderTypeQuality: Text.HighRenderTypeQuality
-            font.hintingPreference: Font.PreferNoHinting
-            text: secHeader.icon
-            iconSize: 15
-            color: secHeader.accent
-        }
 
-        StyledText {
-            renderType: Text.QtRendering
-            renderTypeQuality: Text.HighRenderTypeQuality
-            font.hintingPreference: Font.PreferNoHinting
-            text: secHeader.title
-            font.pixelSize: 12
-            font.letterSpacing: 0
-            font.weight: Font.DemiBold
-            color: secHeader.accent
-        }
 
-        Item { Layout.fillWidth: true }
-
-        Rectangle {
-            visible: secHeader.badge !== ""
-            implicitHeight: 18
-            implicitWidth: badgeText.implicitWidth + 14
-            radius: 9
-            color: Qt.alpha(secHeader.accent, 0.12)
-
-            StyledText {
-                id: badgeText
-                anchors.centerIn: parent
-                renderType: Text.QtRendering
-                renderTypeQuality: Text.HighRenderTypeQuality
-                font.hintingPreference: Font.PreferNoHinting
-                text: secHeader.badge
-                font.pixelSize: 10
-                font.weight: Font.Medium
-                color: secHeader.accent
-            }
-        }
-    }
-
-    component AiCard: Button {
-        id: card
-        property real buttonRadius: root.menuRadius
-        property string label: ""
-        property string description: ""
-        property string symbol: "auto_awesome"
-        property var trigger: () => {}
-        property bool featured: false
-
-        Layout.fillWidth: true
-        implicitHeight: featured ? 68 : 60
-        padding: 0
-        hoverEnabled: true
-        Accessible.name: label
-        Accessible.description: description
-
-        background: Rectangle {
-            radius: card.buttonRadius
-            color: card.down ? Qt.darker(Appearance.colors.colLayer1Hover, 1.08)
-                : card.hovered ? Appearance.colors.colLayer1Hover
-                : card.featured ? Appearance.colors.colPrimaryContainer : "transparent"
-            border.width: card.activeFocus ? 2 : 0
-            border.color: root.menuAccent
-
-            Behavior on border.color { ColorAnimation { duration: 150 } }
-            Behavior on color { ColorAnimation { duration: 150 } }
-        }
-        HoverHandler { cursorShape: Qt.PointingHandCursor }
-        onClicked: trigger()
-
-        contentItem: Item {
-            Rectangle {
-                id: iconContainer
-                anchors.left: parent.left
-                anchors.leftMargin: 13
-                anchors.verticalCenter: parent.verticalCenter
-                width: 36
-                height: 36
-                radius: 12
-                color: card.featured ? Qt.alpha(root.menuAccent, 0.12) : "transparent"
-
-                MaterialSymbol {
-                    renderType: Text.QtRendering
-                    renderTypeQuality: Text.HighRenderTypeQuality
-                    font.hintingPreference: Font.PreferNoHinting
-                    anchors.centerIn: parent
-                    text: card.symbol
-                    iconSize: card.featured ? 23 : 20
-                    color: card.featured ? Appearance.colors.colOnPrimaryContainer : Appearance.m3colors.m3onSurfaceVariant
-                }
-            }
-
-            Column {
-                anchors.left: iconContainer.right
-                anchors.leftMargin: 12
-                anchors.right: indicatorIcon.left
-                anchors.rightMargin: 6
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 2
-
-                StyledText {
-                    renderType: Text.QtRendering
-                    renderTypeQuality: Text.HighRenderTypeQuality
-                    font.hintingPreference: Font.PreferNoHinting
-                    width: parent.width
-                    text: card.label
-                    color: card.featured ? Appearance.colors.colOnPrimaryContainer : Appearance.m3colors.m3onSurface
-                    font.pixelSize: 14
-                    font.weight: Font.DemiBold
-                    elide: Text.ElideRight
-                }
-
-                StyledText {
-                    renderType: Text.QtRendering
-                    renderTypeQuality: Text.HighRenderTypeQuality
-                    font.hintingPreference: Font.PreferNoHinting
-                    width: parent.width
-                    text: card.description
-                    font.pixelSize: 11
-                    color: card.featured ? Appearance.colors.colOnPrimaryContainer : Appearance.m3colors.m3onSurfaceVariant
-                    elide: Text.ElideRight
-
-                    Behavior on color { ColorAnimation { duration: 150 } }
-                }
-            }
-
-            MaterialSymbol {
-                id: indicatorIcon
-                renderType: Text.QtRendering
-                renderTypeQuality: Text.HighRenderTypeQuality
-                font.hintingPreference: Font.PreferNoHinting
-                anchors.right: parent.right
-                anchors.rightMargin: 13
-                anchors.verticalCenter: parent.verticalCenter
-                text: "arrow_forward"
-                iconSize: 15
-                color: card.featured ? Appearance.colors.colOnPrimaryContainer : Appearance.m3colors.m3onSurfaceVariant
-                opacity: card.hovered || card.activeFocus || card.featured ? 1 : 0
-
-                Behavior on opacity { NumberAnimation { duration: 150 } }
-                Behavior on color { ColorAnimation { duration: 150 } }
-            }
-        }
-    }
 
     Connections {
         target: GlobalFocusGrab
@@ -391,7 +216,7 @@ RippleButton {
                                 color: Appearance.m3colors.m3onSurfaceVariant
                             }
                         }
-                        MenuButton {
+                        FavoriteMenuButton {
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             width: 36
@@ -416,14 +241,14 @@ RippleButton {
                     }
 
                     // Section 1: AI & Neural Networks
-                    SectionHeader {
+                    FavoriteSectionHeader {
                         visible: !root.editing
                         title: "Ассистенты"
                         badge: ""
                     }
 
                     // Featured built-in assistant
-                    AiCard {
+                    FavoriteAiCard {
                         visible: !root.editing
                         featured: true
                         label: "Нейронка"
@@ -441,7 +266,7 @@ RippleButton {
                         rowSpacing: 4
                         columnSpacing: 8
 
-                        AiCard {
+                        FavoriteAiCard {
                             label: "Antigravity"
                             description: "AI IDE & Агент"
                             symbol: "rocket_launch"
@@ -449,7 +274,7 @@ RippleButton {
                             trigger: () => root.launchAiApp("antigravity", "/home/injurka/Applications/Antigravity-x64/antigravity")
                         }
 
-                        AiCard {
+                        FavoriteAiCard {
                             label: "ChatGPT"
                             description: "Десктоп-ассистент"
                             symbol: "forum"
@@ -457,7 +282,7 @@ RippleButton {
                             trigger: () => root.launchAiApp("codex-desktop", "/usr/bin/codex-desktop")
                         }
 
-                        AiCard {
+                        FavoriteAiCard {
                             label: "Hermes"
                             description: "Автономный агент"
                             symbol: "psychology"
@@ -465,7 +290,7 @@ RippleButton {
                             trigger: () => root.launchAiApp("com.nousresearch.hermes", "/home/injurka/.local/bin/hermes desktop --skip-build")
                         }
 
-                        AiCard {
+                        FavoriteAiCard {
                             label: "ZCode (Z.AI)"
                             description: "IDE & разработка"
                             symbol: "code"
@@ -475,12 +300,12 @@ RippleButton {
                     }
 
                     // Section 2: Tools & Learning
-                    SectionHeader {
+                    FavoriteSectionHeader {
                         visible: !root.editing
                         title: "Обучение"
                     }
 
-                    AiCard {
+                    FavoriteAiCard {
                         visible: !root.editing
                         label: "Повторение · SRS"
                         description: "Слова и карточки интервального повторения"
@@ -490,7 +315,7 @@ RippleButton {
                     }
 
                     // Section 3: Applications
-                    SectionHeader {
+                    FavoriteSectionHeader {
                         visible: !root.editing
                         title: "Приложения"
                         badge: root.apps.length > 0 ? String(root.apps.length) : ""
@@ -527,7 +352,7 @@ RippleButton {
                             model: root.editing
                                 ? DesktopEntries.applications.values.filter(app => app.name.toLowerCase().includes(search.text.toLowerCase())).sort((a, b) => a.name.localeCompare(b.name))
                                 : root.otherApps
-                            delegate: MenuButton {
+                            delegate: FavoriteMenuButton {
                                 id: tile
                                 required property var modelData
                                 required property int index

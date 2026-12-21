@@ -81,7 +81,7 @@
     }
   },
   "background": {
-    "hideWhenFullscreen": true,
+    "hideWhenFullscreen": false,
     "parallax": {
       "autoVertical": false,
       "enableSidebar": false,
