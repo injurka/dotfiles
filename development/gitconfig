@@ -1,0 +1,8 @@
+[init]
+    defaultBranch = master
+[includeIf "gitdir:~/my/"]
+    path = ~/.gitconfig-my
+[includeIf "gitdir:~/work/"]
+    path = ~/.gitconfig-work
+[includeIf "gitdir:~/Games/"]
+    path = ~/.gitconfig-pet

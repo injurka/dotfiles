@@ -3,9 +3,6 @@
 -- --------------------------------------------------------------------
 -- 1. НАСТРОЙКИ МОНИТОРОВ
 -- --------------------------------------------------------------------
--- Профили мониторов (SDR/HDR) переключаются скриптом
--- scripts/switch_monitors_profile.sh (SUPER + ALT + H),
--- который подменяет содержимое monitors.lua.
 
 
 -- --------------------------------------------------------------------
@@ -40,17 +37,7 @@ hl.config({
     },
 })
 
--- Привязка воркспейсов к мониторам
-hl.workspace_rule({ workspace = "1", monitor = "DP-1", default = true })
-hl.workspace_rule({ workspace = "2", monitor = "DP-1" })
-hl.workspace_rule({ workspace = "3", monitor = "DP-2" })
-hl.workspace_rule({ workspace = "4", monitor = "DP-2" })
-hl.workspace_rule({ workspace = "5", monitor = "DP-1" })
-hl.workspace_rule({ workspace = "6", monitor = "DP-1" })
-hl.workspace_rule({ workspace = "7", monitor = "DP-1" })
-hl.workspace_rule({ workspace = "8", monitor = "DP-1" })
-hl.workspace_rule({ workspace = "9", monitor = "DP-1" })
-hl.workspace_rule({ workspace = "10", monitor = "DP-1" })
+-- @profile:workspaces
 
 -- --------------------------------------------------------------------
 

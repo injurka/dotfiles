@@ -3,9 +3,6 @@
 -- --------------------------------------------------------------------
 -- 1. НАСТРОЙКИ МОНИТОРОВ
 -- --------------------------------------------------------------------
--- Профили мониторов (SDR/HDR) переключаются скриптом
--- scripts/switch_monitors_profile.sh (SUPER + ALT + H),
--- который подменяет содержимое monitors.lua.
 dofile(os.getenv("HOME") .. "/.config/hypr/monitors.lua")
 
 -- --------------------------------------------------------------------
@@ -40,17 +37,7 @@ hl.config({
     },
 })
 
--- Привязка воркспейсов к мониторам
-hl.workspace_rule({ workspace = "1", monitor = "DP-1", default = true })
-hl.workspace_rule({ workspace = "2", monitor = "DP-1" })
-hl.workspace_rule({ workspace = "3", monitor = "DP-2" })
-hl.workspace_rule({ workspace = "4", monitor = "DP-2" })
-hl.workspace_rule({ workspace = "5", monitor = "DP-1" })
-hl.workspace_rule({ workspace = "6", monitor = "DP-1" })
-hl.workspace_rule({ workspace = "7", monitor = "DP-1" })
-hl.workspace_rule({ workspace = "8", monitor = "DP-1" })
-hl.workspace_rule({ workspace = "9", monitor = "DP-1" })
-hl.workspace_rule({ workspace = "10", monitor = "DP-1" })
+-- @profile:workspaces
 
 -- --------------------------------------------------------------------
 -- 3. ПРАВИЛА ОКОН (WINDOW RULES)
@@ -139,9 +126,7 @@ hl.bind("SUPER + P", hl.dsp.exec_cmd("hyde-shell screenshot s"))
 hl.bind("SUPER + SHIFT + S", hl.dsp.exec_cmd("hyde-shell screenshot sf"))
 hl.bind("SUPER + ALT + S", hl.dsp.exec_cmd("hyde-shell screenshot m"))
 
--- Переключение профилей монитора (HDR / Размер)
-hl.bind("SUPER + ALT + H", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/switch_monitors_profile.sh"))
-hl.bind("SUPER + ALT + M", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/switch_monitors_size.sh"))
+-- @profile:bindings
 
 
 -- Специальный воркспейс

@@ -38,10 +38,10 @@ if [ "$COLOR_STATE" = "hdr" ]; then
     max_avg_luminance = 250,'
     COLOR_LABEL="HDR"
 else
-    COLOR_CONF='    bitdepth = 8,
-    cm = "srgb",
+    COLOR_CONF='    bitdepth = 10,
+    cm = "dp3",
     supports_hdr = false,
-    supports_wide_color = false,
+    supports_wide_color = true,
     sdrbrightness = 1,
     sdrsaturation = 1,'
     COLOR_LABEL="SDR"
