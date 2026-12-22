@@ -10,7 +10,7 @@ args=()
 if [[ "$mode" == "0" ]]; then
     for key in "${keys[@]}"; do args+=(--reset "$key"); done
 else
-    values=(false false false 0 0 1 0 true)
+    values=(false false false 0 0 0 0 true)
     for i in "${!keys[@]}"; do args+=(--set "${keys[$i]}" "${values[$i]}"); done
 fi
 python3 "$script" --file "$overrides" "${args[@]}"
