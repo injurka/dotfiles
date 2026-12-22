@@ -1,0 +1,4 @@
+interface:
+  display_name: "Пульт дотфайлов"
+  short_description: "Выбор действий с репозиторием и активными настройками"
+  default_prompt: "Открой $dotfiles-menu и покажи доступные действия."

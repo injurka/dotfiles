@@ -51,18 +51,18 @@ open_waywallen() {
     local appimage
 
     if appimage="$(find_appimage)"; then
-        exec "$appimage"
+        exec "$appimage" "$@"
     fi
 
     if command -v waywallen >/dev/null 2>&1; then
-        exec waywallen
+        exec waywallen "$@"
     fi
 
     if command -v flatpak >/dev/null 2>&1 && flatpak info "$app_id" >/dev/null 2>&1; then
-        exec flatpak run "$app_id"
+        exec flatpak run "$app_id" "$@"
     fi
 
-    if command -v gtk-launch >/dev/null 2>&1 && has_desktop_entry; then
+    if [[ $# == 0 ]] && command -v gtk-launch >/dev/null 2>&1 && has_desktop_entry; then
         exec gtk-launch "$app_id"
     fi
 
@@ -72,6 +72,9 @@ open_waywallen() {
 case "${1:-}" in
     --check)
         is_installed
+        ;;
+    --no-ui)
+        open_waywallen --no-ui
         ;;
     --open|"")
         open_waywallen
