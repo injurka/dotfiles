@@ -18,7 +18,7 @@ python3 end4/monitor-profile.py
 for file in fish/conf.d/end4-git-aliases.fish systemd/user/voice-assistant.service; do
     cmp -s "end4/home/.config/$file" "$config/$file" || echo "Отличается или отсутствует $file"
 done
-for file in "$HOME/.zshrc" "$HOME/.gitconfig" "$config"/Code/User/{settings,keybindings}.json; do
+for file in "$config/fish/config.fish" "$HOME/.gitconfig" "$config"/Code/User/{settings,keybindings}.json; do
     [[ -s "$file" ]] || echo "Нет или пуст $file"
 done
 

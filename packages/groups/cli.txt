@@ -38,4 +38,3 @@ w3m
 wget
 which
 zip
-zsh

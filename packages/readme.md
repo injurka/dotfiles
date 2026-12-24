@@ -21,7 +21,7 @@ Python 3 и pacman, для установки также sudo и интерак�
 
 | В [default](profiles/default.txt) | Что входит |
 | --- | --- |
-| [cli](groups/cli.txt) | Fish, Zsh, Starship, Git, ripgrep, архиваторы и сетевые утилиты |
+| [cli](groups/cli.txt) | Fish, Starship, Git, ripgrep, архиваторы и сетевые утилиты |
 | [desktop](groups/desktop.txt) | Kitty, Dolphin, Ark, интеграция Qt, Flatpak, WebKitGTK для AppImage |
 | [fonts](groups/fonts.txt) | Noto CJK, Emoji, Nerd Fonts и другие шрифты. Maple Mono ставится вместе с end-4 |
 | [apps](groups/apps.txt) | Obsidian, Telegram, Discord, Mattermost и qBittorrent |
@@ -46,6 +46,7 @@ Python 3 и pacman, для установки также sudo и интерак�
 Это не блокирует установку зависимостей через pacman.
 
 - [Приложения](excluded/apps.txt) — Figma Linux и Яндекс Браузер.
+- [Zsh и дополнительные утилиты CachyOS](excluded/legacy.txt) остаются в историческом снимке.
 - [Другие окружения](excluded/desktop.txt) — компоненты XFCE, AGS, Waybar,
   Dunst и SwayNC. В end-4 панель и уведомления обслуживает Quickshell.
 - [Дополнения для плееров](excluded/media.txt) — Spicetify и полный набор

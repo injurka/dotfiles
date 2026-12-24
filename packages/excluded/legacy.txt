@@ -1,0 +1,6 @@
+cachyos-hello
+cachyos-kernel-manager
+cachyos-packageinstaller
+cachyos-wallpapers
+cachyos-zsh-config
+zsh

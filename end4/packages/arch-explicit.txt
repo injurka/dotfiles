@@ -8,7 +8,6 @@ ark
 awesome-terminal-fonts
 aws-cli
 awww
-aylurs-gtk-shell
 base
 base-devel
 bash-completion
@@ -28,20 +27,15 @@ btrfs-progs
 cachyos-fish-config
 cachyos-gaming-applications
 cachyos-gaming-meta
-cachyos-hello
 cachyos-hooks
-cachyos-kernel-manager
 cachyos-keyring
 cachyos-micro-settings
 cachyos-mirrorlist
-cachyos-packageinstaller
 cachyos-plymouth-bootanimation
 cachyos-rate-mirrors
 cachyos-settings
 cachyos-v3-mirrorlist
 cachyos-v4-mirrorlist
-cachyos-wallpapers
-cachyos-zsh-config
 calf
 cantarell-fonts
 chaotic-keyring
@@ -66,7 +60,6 @@ docker-desktop
 dosfstools
 dua-cli
 duf
-dunst
 e2fsprogs
 easyeffects
 efibootmgr
@@ -233,7 +226,6 @@ squashfs-tools
 sudo
 svp-bin
 swaylock-effects
-swaync
 sysfsutils
 telegram-desktop-bin
 texinfo
@@ -261,7 +253,6 @@ vlc-plugins-all
 vulkan-headers
 vulkan-radeon
 w3m
-waybar
 which
 wl-clip-persist
 wpa_supplicant

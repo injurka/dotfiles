@@ -3,4 +3,8 @@
 set -euo pipefail
 image=${1:?Usage: launch-insight-book APPIMAGE [ARGS...]}
 shift
+# Avoid expensive backdrop repaints at fractional scale. Set to 0 to compare.
+export END4_WEBKIT_NO_BACKDROP="${END4_WEBKIT_NO_BACKDROP:-1}"
+# Dispatch ready WebKit frames without GTK 3's 60 Hz delay. Set to 0 to opt out.
+export END4_WEBKIT_FAST_FRAMES="${END4_WEBKIT_FAST_FRAMES:-1}"
 exec "$(dirname -- "${BASH_SOURCE[0]}")/launch-tauri-appimage" "$image" app "$@"
