@@ -10,7 +10,12 @@ import yaml
 
 HERE = Path(__file__).resolve().parent
 PROFILE = Path.home()/'.hermes/profiles/swarm-pumper'
-NAMES = ('lean-engineering', 'vue-nuxt-expert', 'ui-engineering')
+NAMES = ('lean-engineering', 'vue-nuxt-expert', 'ui-engineering', 'test-driven-development')
+PREVIOUS_SKILLS = {
+    'skills/software-development/lean-engineering/SKILL.md': '917d9580a197fe5b2441e27f687d6bf2df474c8aef4da172d53a24e983d0d4e1',
+    'skills/software-development/test-driven-development/SKILL.md': '01fe2abbe6bf228b336667138aae2c0340622a31db4b64d9e790255ed9dbd897',
+}
+PREVIOUS_SOUL = '0a1010cffc4c89faf90e1ea0255c4b935747fcbdebfc36bab4efd16937d05e73'
 DISABLED = set((HERE/'swarm-disabled.txt').read_text().split())
 SOUL = (HERE/'swarm-instructions.md').read_text().strip()
 
@@ -74,9 +79,9 @@ def main():
     if len(sys.argv)==3 and sys.argv[1]=='rollback' and sys.argv[2].isdigit():
         backup = backups/sys.argv[2]
         state = json.loads((backup/'state.json').read_text())
-        if set(state)!=set(before) or any(digest(before[k])!=v['after'] for k,v in state.items()):
+        if not state or not set(state) <= set(before) or any(digest(before[k])!=v['after'] for k,v in state.items()):
             raise SystemExit('После установки файлы изменились. Сверь копии вручную.')
-        originals = {k:content(backup/k) for k in before}
+        originals = {k:content(backup/k) for k in state}
         if any(digest(originals[k])!=v['before'] for k,v in state.items()):
             raise SystemExit('Backup mismatch')
         for k,v in originals.items():
@@ -86,13 +91,20 @@ def main():
     if sys.argv[1:] not in (['apply'], ['check']):
         raise SystemExit('apply | check | rollback ID')
     for k,data in planned.items():
-        if before[k] not in (None,data):
+        if before[k] not in (None,data) and digest(before[k]) != PREVIOUS_SKILLS.get(k):
             raise SystemExit(f'Локальные отличия в {k}. Сначала объедини вручную.')
     text=(before['SOUL.md'] or b'').decode()
     if SOUL not in text:
-        if '<!-- dotfiles:engineering -->' in text:
-            raise SystemExit('Сначала объедини блок SOUL.md вручную.')
-        planned['SOUL.md']=(text.rstrip()+'\n\n'+SOUL+'\n').encode()
+        begin, end = '<!-- dotfiles:engineering -->', '<!-- /dotfiles:engineering -->'
+        if begin in text or end in text:
+            prefix, _, block_and_rest = text.partition(begin)
+            block, marker, suffix = block_and_rest.partition(end)
+            previous = begin + block + marker
+            if text.count(begin) != 1 or text.count(end) != 1 or digest(previous.encode()) != PREVIOUS_SOUL:
+                raise SystemExit('Сначала объедини блок SOUL.md вручную.')
+            planned['SOUL.md'] = (prefix + SOUL + suffix).encode()
+        else:
+            planned['SOUL.md'] = (text.rstrip()+'\n\n'+SOUL+'\n').encode()
     cfg=yaml.safe_load(before['config.yaml']) or {}
     old=cfg.get('skills',{}).get('disabled',[])
     if not isinstance(old,list):
