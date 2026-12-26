@@ -16,6 +16,17 @@ SESSION_LAUNCHER="$SOURCE_HOME/.local/bin/start-end4-hyprland"
 FISH_ALIAS_SOURCE="$SOURCE_HOME/.config/fish/conf.d/end4-git-aliases.fish"
 ORIGINAL_HOME="/home/injurka"
 
+VICINAE_PLUGIN=".local/opt/vicinae/end4/generic/libend4bridge.so"
+VICINAE_FILES=(
+  ".config/vicinae/config.json"
+  ".config/vicinae/settings.json"
+  ".config/matugen/templates/vicinae.toml"
+  ".config/systemd/user/vicinae.service"
+  ".config/systemd/user/vicinae.service.d/end4.conf"
+  ".local/bin/end4-vicinae"
+  ".local/share/vicinae/themes/end4.toml"
+)
+
 # Upstream files intentionally removed from this portable snapshot.
 REMOVED_QUICKSHELL_PATHS=(
   "assets/icons/nyarch-symbolic.svg"
@@ -114,6 +125,9 @@ if ! compgen -G "$FONT_SOURCE/*.ttf" >/dev/null; then
   echo "Incomplete snapshot: Maple Mono TTF files are missing." >&2
   exit 1
 fi
+for relative in "${VICINAE_FILES[@]}"; do
+  [[ -s "$SOURCE_HOME/$relative" ]] || { echo "Missing Vicinae snapshot file: $relative" >&2; exit 1; }
+done
 
 if [[ "$MODE" == "full" && (-e "$SESSION_TARGET" || -L "$SESSION_TARGET") ]]; then
   if [[ -L "$SESSION_TARGET" ]] || ! grep -Fqx 'X-End4-Portable=true' "$SESSION_TARGET"; then
@@ -132,12 +146,23 @@ if [[ "$DRY_RUN" != true ]]; then
   done
 fi
 
-python3 - "$SOURCE_HOME" "$HOME" "$FONT_TARGET" "${REMOVED_QUICKSHELL_PATHS[@]}" <<'PY'
+python3 - "$SOURCE_HOME" "$HOME" "$FONT_TARGET" "${#REMOVED_QUICKSHELL_PATHS[@]}" "${REMOVED_QUICKSHELL_PATHS[@]}" .config/matugen/config.toml "$VICINAE_PLUGIN" "${VICINAE_FILES[@]}" <<'PY'
 from pathlib import Path
 import sys
 
 source_home, home, font_target = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
-removed_quickshell_paths = [Path(item) for item in sys.argv[4:]]
+removed_count = int(sys.argv[4])
+removed_quickshell_paths = [Path(item) for item in sys.argv[5:5 + removed_count]]
+vicinae_paths = [Path(item) for item in sys.argv[5 + removed_count:]]
+for relative in vicinae_paths:
+    target = home / relative
+    for current in (target, *target.parents):
+        if current.is_symlink():
+            print("Refusing to write through a symlink: " + str(current), file=sys.stderr)
+            raise SystemExit(1)
+    if target.exists() and not target.is_file():
+        print("Refusing to replace a non-file path: " + str(target), file=sys.stderr)
+        raise SystemExit(1)
 for relative in [Path(".config/hypr"), Path(".config/quickshell/ii"),
                  Path(".config/illogical-impulse/config.json"),
                  Path(".config/systemd/user/voice-assistant.service"),
@@ -187,9 +212,9 @@ if [[ "$DRY_RUN" == true ]]; then
   python3 "$ROOT/machine-profile.py"
   echo
   if [[ "$MODE" == "full" ]]; then
-    echo "Plan: run the pinned end-4 installer, back up existing settings, apply Qt 6 fonts, copy the saved snapshot, Fish Git aliases and Voice Assistance user service, remove retired anime files, install Maple Mono, Inter if missing, Waywallen with Open Wallpaper Engine, and launcher, register the end-4 Wayland session, and configure display scale $MONITOR_SCALE."
+    echo "Plan: run the pinned end-4 installer, back up existing settings, apply Qt 6 fonts, copy the saved snapshot, Fish Git aliases and Voice Assistance user service, remove retired anime files, install Vicinae with its end-4 overview and Local Workbench, install Maple Mono, Inter if missing, Waywallen with Open Wallpaper Engine, and launcher, register the end-4 Wayland session, and configure display scale $MONITOR_SCALE."
   else
-    echo "Plan: back up existing settings, apply Qt 6 fonts, copy the saved snapshot, Fish Git aliases and Voice Assistance user service, remove retired anime files, install Maple Mono fonts and launcher, and configure display scale $MONITOR_SCALE. System session registration is full-mode only."
+    echo "Plan: back up existing settings, apply Qt 6 fonts, copy the saved snapshot, Fish Git aliases and Voice Assistance user service, restore Vicinae settings and theme, remove retired anime files, install Maple Mono fonts and launcher, and configure display scale $MONITOR_SCALE. System session registration is full-mode only."
   fi
   echo "No files, packages, or services were changed."
   exit 0
@@ -227,7 +252,7 @@ fi
 backup_root="$HOME/.local/state/end4-transfer-backups"
 mkdir -p "$backup_root"
 backup="$(mktemp -d "$backup_root/$(date +%Y%m%d-%H%M%S)-XXXXXX")"
-for relative in .config/qt6ct/qt6ct.conf .config/hypr .config/quickshell/ii .config/illogical-impulse/config.json .config/systemd/user/voice-assistant.service .config/fish/conf.d/end4-git-aliases.fish Wallpapers .local/bin/start-end4-hyprland; do
+for relative in .config/qt6ct/qt6ct.conf .config/hypr .config/quickshell/ii .config/illogical-impulse/config.json .config/systemd/user/voice-assistant.service .config/fish/conf.d/end4-git-aliases.fish Wallpapers .local/bin/start-end4-hyprland .config/matugen/config.toml "$VICINAE_PLUGIN" "${VICINAE_FILES[@]}"; do
   target="$HOME/$relative"
   if [[ -e "$target" || -L "$target" ]]; then
     mkdir -p "$backup/$(dirname -- "$relative")"
@@ -251,11 +276,12 @@ if [[ "$MODE" == "full" ]]; then
     sudo pacman -S --needed inter-font
   fi
   python3 "$ROOT/waywallen/install.py"
+  bash "$ROOT/vicinae/install.sh"
 fi
 
 python3 "$ROOT/qt6-fonts.py" --apply "$HOME/.config"
 
-for relative in .config/hypr .config/quickshell/ii .config/illogical-impulse/config.json .config/systemd/user/voice-assistant.service .config/fish/conf.d/end4-git-aliases.fish Wallpapers .local/bin/start-end4-hyprland; do
+for relative in .config/hypr .config/quickshell/ii .config/illogical-impulse/config.json .config/systemd/user/voice-assistant.service .config/fish/conf.d/end4-git-aliases.fish Wallpapers .local/bin/start-end4-hyprland "${VICINAE_FILES[@]}"; do
   source="$SOURCE_HOME/$relative"
   target="$HOME/$relative"
   [[ -e "$source" ]] || continue
@@ -271,6 +297,7 @@ for relative in .config/hypr .config/quickshell/ii .config/illogical-impulse/con
     cp -a -- "$source" "$target"
   fi
 done
+python3 "$ROOT/vicinae/matugen.py" "$HOME/.config/matugen/config.toml"
 python3 - "$HOME" "${REMOVED_QUICKSHELL_PATHS[@]}" <<'PY'
 from pathlib import Path
 import sys

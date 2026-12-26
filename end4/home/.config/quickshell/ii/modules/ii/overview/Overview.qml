@@ -103,6 +103,77 @@ Scope {
         }
     }
 
+    // Super+D: Vicinae owns keyboard focus. Only the preview grid receives pointer events.
+    PanelWindow {
+        id: workspacePanel
+        property bool showing: false
+        property bool sessionActive: false
+        property int barBottom: 92
+        property int selected: 0
+        property string outputName: ""
+        screen: Quickshell.screens.find(s => s.name === outputName) ?? panelWindow.screen
+        visible: sessionActive
+        color: "transparent"
+        exclusionMode: ExclusionMode.Normal
+        anchors { top: true; bottom: true; left: true; right: true }
+        WlrLayershell.namespace: "quickshell:vicinaeOverview"
+        WlrLayershell.layer: WlrLayer.Top
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+        mask: Region { item: workspacePanel.showing ? previews : null }
+
+        function dismiss() {
+            showing = false
+            Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/end4-vicinae", "close"])
+        }
+
+        function command(action, output, top) {
+            if (action === "hide" || action === "close") {
+                sessionActive = action === "hide"
+                showing = false
+                return
+            }
+            if (action === "show") {
+                GlobalStates.overviewOpen = false
+                outputName = output
+                sessionActive = true
+                barBottom = top
+                selected = 0
+                showing = true
+                return
+            }
+            const grid = previews.item
+            if (!showing || !grid) return
+            const current = selected || grid.effectiveActiveWorkspaceId
+            if (action === "select") {
+                dismiss()
+                Hyprland.dispatch(`hl.dsp.focus({ workspace = ${current} })`)
+                return
+            }
+            const cols = Config.options.overview.columns, rows = Config.options.overview.rows
+            let col = grid.getWsColumn(current), line = grid.getWsRow(current)
+            col = (col + (action === "right" ? 1 : action === "left" ? -1 : 0) + cols) % cols
+            line = (line + (action === "down" ? 1 : action === "up" ? -1 : 0) + rows) % rows
+            selected = grid.workspaceGroup * grid.workspacesShown + grid.getWsInCell(line, col)
+        }
+
+        Loader {
+            id: previews
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: workspacePanel.barBottom
+            active: workspacePanel.sessionActive
+            visible: workspacePanel.showing
+            sourceComponent: OverviewWidget {
+                screen: workspacePanel.screen
+                animatePreviews: false
+                highlight: workspacePanel.selected || effectiveActiveWorkspaceId
+                dismiss: () => workspacePanel.dismiss()
+                scale: Math.min(Config.options.overview.scale,
+                    (workspacePanel.width - 80) / Math.max(1,screen.width * Config.options.overview.columns),
+                    (workspacePanel.height - workspacePanel.barBottom - 80) / Math.max(1, screen.height * Config.options.overview.rows))
+            }
+        }
+    }
+
     function toggleClipboard() {
         if (GlobalStates.overviewOpen && overviewScope.dontAutoCancelSearch) {
             GlobalStates.overviewOpen = false;
@@ -123,8 +194,29 @@ Scope {
         GlobalStates.overviewOpen = true;
     }
 
+    // Keep a direct channel so opening the grid needs no subprocess.
+    SocketServer {
+        path: Quickshell.env("XDG_RUNTIME_DIR") + "/end4-vicinae.sock"
+        active: !!Quickshell.env("XDG_RUNTIME_DIR")
+        handler: Socket {
+            parser: SplitParser {
+                onRead: data => {
+                    const parts = data.split("\t")
+                    if (parts.length === 3)
+                        workspacePanel.command(parts[0], parts[1], Number(parts[2]))
+                }
+            }
+        }
+    }
+
     IpcHandler {
         target: "search"
+        function vicinae(action: string, output: string, top: int): void {
+            workspacePanel.command(action, output, top)
+        }
+        function vicinaeState(): string {
+            return [workspacePanel.showing, workspacePanel.screen.name, workspacePanel.selected, previews.width, previews.height, previews.y, previews.item?.windowAddresses?.length ?? 0].join(" ")
+        }
 
         function toggle() {
             GlobalStates.overviewOpen = !GlobalStates.overviewOpen;

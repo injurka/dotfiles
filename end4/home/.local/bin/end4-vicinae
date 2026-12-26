@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+action="${1:-}"
+if [[ -x "$HOME/.local/bin/vicinae" ]]; then
+    vicinae="$HOME/.local/bin/vicinae"
+elif ! vicinae="$(command -v vicinae)"; then
+    case "$action" in
+        start) exit 0 ;;
+        overview) exec qs -c ii ipc call search toggle ;;
+        *) echo "Vicinae is unavailable." >&2; exit 127 ;;
+    esac
+fi
+
+case "$action" in
+    start)
+        systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP
+        exec systemctl --user start vicinae.service
+        ;;
+    overview)
+        if response="$(busctl --user --timeout=2 call org.end4.Vicinae /Launcher org.end4.Vicinae Toggle 2>/dev/null)" &&
+            [[ "$response" != 's "unavailable"' ]]; then
+            exit 0
+        fi
+        exec "$vicinae" toggle
+        ;;
+    run)
+        shift
+        ;;
+esac
+exec "$vicinae" "$@"

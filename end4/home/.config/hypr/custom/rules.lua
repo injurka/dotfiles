@@ -67,3 +67,8 @@ hl.window_rule({ match = { class = "^(steam_app_730|cs2)$" }, immediate = false,
 
 -- Calendar is a regular window so native Hyprland move/resize bindings apply.
 hl.window_rule({ match = { title = "^(Calendar — end4)$" }, float = true, center = true })
+
+-- Vicinae positions the panel inside a monitor-sized layer.
+hl.layer_rule({ match = { namespace = "^vicinae-zone$" }, animation = "fade" })
+hl.layer_rule({ match = { namespace = "^quickshell:vicinaeOverview$" }, no_anim = true })
+hl.layer_rule({ match = { namespace = "^vicinae-overview$" }, no_anim = true })

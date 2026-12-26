@@ -1,0 +1,30 @@
+{
+  "telemetry": {
+    "system_info": false
+  },
+  "input_server": {
+    "enabled": false
+  },
+  "providers": {
+    "clipboard": {
+      "preferences": {
+        "monitoring": false
+      }
+    },
+    "@dagimg-dot/store.vicinae.wifi-commander": {
+      "preferences": {
+        "network-cli-tool": "nmcli"
+      }
+    },
+    "@FredrikMWold/store.vicinae.npm": {
+      "preferences": {
+        "packageManager": "bun"
+      }
+    },
+    "@fredrikmwold/store.vicinae.hyprland-monitors": {
+      "preferences": {
+        "persist-changes": false
+      }
+    }
+  }
+}

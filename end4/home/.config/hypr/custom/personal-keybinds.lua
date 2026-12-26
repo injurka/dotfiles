@@ -13,7 +13,9 @@ hl.bind("SUPER + E", hl.dsp.exec_cmd("dolphin"))
 hl.bind("SUPER + ALT + Return", hl.dsp.exec_cmd("code"))
 
 -- Меню Rofi
-hl.bind("SUPER + D", hl.dsp.exec_cmd("pkill -x rofi || hyde-shell rofilaunch d"))
+hl.bind("ALT + Space", hl.dsp.global("quickshell:searchToggle"), { description = "end-4 search" })
+hl.bind("SUPER + Y", hl.dsp.exec_cmd('"$HOME/.local/bin/end4-vicinae" toggle'), { description = "Vicinae" })
+hl.bind("SUPER + D", hl.dsp.exec_cmd('"$HOME/.local/bin/end4-vicinae" overview'), { description = "Vicinae + end-4 overview" })
 hl.bind("SUPER + Tab", hl.dsp.exec_cmd("pkill -x rofi || hyde-shell rofilaunch w"))
 hl.bind("SUPER + SHIFT + E", hl.dsp.exec_cmd("pkill -x rofi || hyde-shell rofilaunch f"))
 

@@ -1,0 +1,48 @@
+[meta]
+version = 1
+name = "End-4 Material"
+description = "Material palette from end-4 and Matugen"
+variant = "light"
+inherits = "vicinae-light"
+
+[colors.core]
+accent = "#5b5e6c"
+accent_foreground = "#ffffff"
+background = "#f0edef"
+foreground = "#1c1b1d"
+secondary_background = "#eae7e9"
+border = "#c8c6c7"
+
+[colors.main_window]
+border = "colors.core.border"
+footer = { background = "#fcf8fa" }
+
+[colors.text]
+default = "colors.core.foreground"
+muted = "#474648"
+placeholder = "#787678"
+danger = "#ba1a1a"
+selection = { background = "colors.core.accent", foreground = "colors.core.accent_foreground" }
+
+[colors.text.links]
+default = "colors.core.accent"
+visited = "#585e72"
+
+[colors.input]
+border = "colors.core.border"
+border_focus = "colors.core.accent"
+border_error = "#ba1a1a"
+
+[colors.list.item.selection]
+background = "#dfe1f2"
+foreground = "#181b27"
+secondary_background = "#dfe1f2"
+secondary_foreground = "#181b27"
+
+[colors.grid.item]
+background = "colors.core.secondary_background"
+selection = { outline = "colors.core.accent" }
+
+[colors.loading]
+bar = "colors.core.accent"
+spinner = "colors.core.accent"

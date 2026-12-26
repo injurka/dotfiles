@@ -12,6 +12,7 @@ import Quickshell.Wayland
 
 Item { // Window
     id: root
+    property bool animateGeometry: true
     property var toplevel
     property var windowData
     property var monitorData
@@ -78,22 +79,26 @@ Item { // Window
     }
 
     Behavior on x {
+        enabled: root.animateGeometry
         animation: Appearance.animation.elementMoveEnter.numberAnimation.createObject(this)
     }
     Behavior on y {
+        enabled: root.animateGeometry
         animation: Appearance.animation.elementMoveEnter.numberAnimation.createObject(this)
     }
     Behavior on width {
+        enabled: root.animateGeometry
         animation: Appearance.animation.elementMoveEnter.numberAnimation.createObject(this)
     }
     Behavior on height {
+        enabled: root.animateGeometry
         animation: Appearance.animation.elementMoveEnter.numberAnimation.createObject(this)
     }
 
     ScreencopyView {
         id: windowPreview
         anchors.fill: parent
-        captureSource: GlobalStates.overviewOpen ? root.toplevel : null
+        captureSource: root.visible ? root.toplevel : null
         live: true
 
         // Color overlay for interactions
@@ -134,9 +139,11 @@ Item { // Window
             height: iconSize
 
             Behavior on width {
+                enabled: root.animateGeometry
                 animation: Appearance.animation.elementMoveEnter.numberAnimation.createObject(this)
             }
             Behavior on height {
+                enabled: root.animateGeometry
                 animation: Appearance.animation.elementMoveEnter.numberAnimation.createObject(this)
             }
         }

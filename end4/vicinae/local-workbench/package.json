@@ -1,0 +1,95 @@
+{
+  "dependencies": {
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@vicinae/api": "^0.31.2",
+    "typescript": "^5.9.3"
+  },
+  "name": "local-workbench",
+  "version": "1.0.0",
+  "private": true,
+  "title": "Local Workbench",
+  "description": "Проекты, скрипты и рабочие инструменты из ~/my и ~/work",
+  "author": "injurka",
+  "icon": "projects.svg",
+  "categories": [
+    "Developer Tools"
+  ],
+  "scripts": {
+    "build": "vici build",
+    "dev": "vici develop"
+  },
+  "commands": [
+    {
+      "name": "projects",
+      "title": "Projects — Проекты",
+      "description": "Открыть проект в VS Code, Kitty или Dolphin",
+      "mode": "view",
+      "icon": "projects.svg"
+    },
+    {
+      "name": "scripts",
+      "title": "Scripts — Скрипты",
+      "description": "Запустить скрипт проекта в Kitty",
+      "mode": "view",
+      "icon": "scripts.svg"
+    },
+    {
+      "name": "dev-servers",
+      "title": "Dev Servers",
+      "description": "Локальные серверы и порты",
+      "mode": "view",
+      "icon": "dev-servers.svg"
+    },
+    {
+      "name": "docker-manager",
+      "title": "Docker Manager",
+      "description": "Контейнеры, управление и логи",
+      "mode": "view",
+      "icon": "docker-manager.svg"
+    },
+    {
+      "name": "obsidian-search",
+      "title": "Obsidian Search",
+      "description": "Поиск по названию и пути заметки",
+      "mode": "view",
+      "icon": "obsidian-search.svg"
+    },
+    {
+      "name": "git-dashboard",
+      "title": "Git Dashboard",
+      "description": "Ветки и изменения проектов",
+      "mode": "view",
+      "icon": "git-dashboard.svg"
+    },
+    {
+      "name": "codex-sessions",
+      "title": "Codex Sessions",
+      "description": "Поиск и продолжение сессий Codex",
+      "mode": "view",
+      "icon": "codex-sessions.svg"
+    },
+    {
+      "name": "trip-scheduler",
+      "title": "Trip Scheduler",
+      "description": "Приложение и заметки путешествий",
+      "mode": "view",
+      "icon": "trip-scheduler.svg"
+    },
+    {
+      "name": "monitor-profiles",
+      "title": "Monitor Profiles",
+      "description": "HDR, SDR и профили монитора",
+      "mode": "view",
+      "icon": "monitor-profiles.svg"
+    },
+    {
+      "name": "end4-control",
+      "title": "End-4 Control",
+      "description": "Обои, панель и настройки",
+      "mode": "view",
+      "icon": "end4-control.svg"
+    }
+  ],
+  "license": "MIT"
+}

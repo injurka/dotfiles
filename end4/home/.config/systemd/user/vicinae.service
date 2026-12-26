@@ -1,0 +1,16 @@
+[Unit]
+Description=Vicinae Launcher Daemon
+Documentation=https://docs.vicinae.com
+Requires=dbus.socket
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/end4-vicinae run server --replace
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=60
+KillMode=process
+
+[Install]
+WantedBy=graphical-session.target

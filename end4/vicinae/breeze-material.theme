@@ -1,0 +1,9 @@
+[Icon Theme]
+Name=Breeze Material
+Inherits=breeze,hicolor
+Directories=places/16
+
+[places/16]
+Size=16
+Type=Fixed
+Context=Places
