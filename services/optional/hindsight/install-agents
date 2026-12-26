@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""Install pinned Hindsight integrations for Hermes swarm-pumper and Codex."""
+import argparse
+import datetime
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import subprocess
+import tempfile
+import tomllib
+
+ROOT = Path(__file__).resolve().parent
+CODEX_PACKAGE = "@vectorize-io/hindsight-coding-agents"
+CODEX_VERSION = "0.10.1"
+HERMES_SOURCE = "vectorize-io/hindsight/hindsight-integrations/hermes"
+HERMES_COMMIT = "605f5a9b51ca84a01efe8785b1323ee8170b7ba4"
+EVENTS = {
+    "SessionStart": ("codex-sessionstart-hook.js", 30),
+    "UserPromptSubmit": ("codex-hook.js", 30),
+    "Stop": ("codex-stop-hook.js", 60),
+}
+
+
+def run(*args, **kwargs):
+    return subprocess.run(args, check=True, **kwargs)
+
+
+def read_json(path):
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def format_json(value):
+    return json.dumps(value, ensure_ascii=False, indent=2) + "\n"
+
+
+def install_file(path, data, backup_dir, label):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    before = path.read_bytes() if path.exists() else None
+    if before == data:
+        return
+    if before is not None:
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        (backup_dir / label).write_bytes(before)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as staged:
+        staged.write(data)
+    if (path.read_bytes() if path.exists() else None) != before:
+        Path(staged.name).unlink()
+        raise RuntimeError(f"File changed while installing: {path}")
+    os.replace(staged.name, path)
+    print(f"Configured {path}")
+
+
+def coding_config(home, existing, api_url):
+    config = read_json(ROOT / "codex.json")
+    path_map = {str(home / path): bank for path, bank in config["mapPathToBank"].items()}
+    work_root = home / "work"
+    path_map.update(existing.get("mapPathToBank", {}))
+    # A specific path overrides a parent in Hindsight. Drop old checkout
+    # bindings so every directory inside ~/work inherits the shared bank.
+    path_map = {
+        path: bank for path, bank in path_map.items()
+        if not Path(path).expanduser().is_relative_to(work_root)
+    }
+    path_map[str(work_root)] = "work"
+    used_banks = set(path_map.values()) | {"hermes", "personal", "travel"}
+    for group in config["optInPaths"]:
+        directory = home / group
+        if directory == work_root or not directory.is_dir():
+            continue
+        for project in sorted(directory.iterdir()):
+            if project.name.startswith(".") or project.is_symlink() or not project.is_dir():
+                continue
+            if (project / ".git").is_file() or str(project) in path_map:
+                continue
+            bank = re.sub(r"[^\w-]+", "-", project.name).strip("-_")
+            if not bank:
+                continue
+            if bank in used_banks:
+                bank = f"{group}-{bank}"
+            candidate, suffix = bank, 2
+            while candidate in used_banks:
+                candidate = f"{bank}-{suffix}"
+                suffix += 1
+            path_map[str(project)] = candidate
+            used_banks.add(candidate)
+    # Template defaults fill missing fields. Existing opt-ins/overrides stay local.
+    config.update(existing)
+    config["apiUrl"] = api_url
+    config["mapPathToBank"] = path_map
+    opt_ins = [str(home / "my"), str(home / "work")]
+    config["optInPaths"] = list(dict.fromkeys([*opt_ins, *existing.get("optInPaths", [])]))
+    return config
+
+
+def codex_toml(raw, dist, node):
+    parsed = tomllib.loads(raw)
+    current = parsed.get("mcp_servers", {}).get("hindsight")
+    desired_args = [str(dist / "mcp-server.js")]
+    if current is not None and (current.get("args") != desired_args or current.get("env", {}).get("HINDSIGHT_MCP_HARNESS") != "codex"):
+        raise ValueError("An existing Codex MCP server named hindsight uses a different configuration")
+    if parsed.get("features", {}).get("hooks") is False:
+        raise ValueError("Codex hooks are explicitly disabled in config.toml")
+    if not parsed.get("features", {}).get("hooks"):
+        section = re.search(r"^\[features\][ \t]*(?:#.*)?$", raw, re.MULTILINE)
+        if section:
+            raw = raw[:section.end()] + "\nhooks = true" + raw[section.end():]
+        elif "features" not in parsed:
+            raw = raw.rstrip() + "\n\n[features]\nhooks = true\n"
+        else:
+            raise ValueError("Please use a [features] section for the Codex hook setting")
+    if current is None:
+        raw = raw.rstrip() + (
+            f"\n\n[mcp_servers.hindsight]\ncommand = {json.dumps(node)}\n"
+            f"args = {json.dumps(desired_args)}\n"
+            'env = { HINDSIGHT_MCP_HARNESS = "codex" }\n'
+        )
+    tomllib.loads(raw)
+    return raw
+
+
+def codex_hooks(config, dist, node):
+    hooks = config.setdefault("hooks", {})
+    for event, (script, timeout) in EVENTS.items():
+        path = str(dist / script)
+        groups = hooks.setdefault(event, [])
+        registered = any(
+            handler.get("type") == "command"
+            and shlex.split(handler.get("command", ""))[-1:] == [path]
+            for group in groups for handler in group.get("hooks", [])
+        )
+        if not registered:
+            groups.append({"hooks": [{
+                "type": "command", "command": shlex.join([node, path]), "timeout": timeout,
+            }]})
+    return config
+
+
+def ensure_runtime(hindsight, dist):
+    if dist.parent.exists():
+        package = read_json(dist.parent / "package.json")
+        if package.get("version") != CODEX_VERSION:
+            raise ValueError(f"Existing Coding Agents runtime is not {CODEX_VERSION}; inspect it before replacing it")
+    else:
+        hindsight.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=hindsight) as temp:
+            run("npm", "install", "--prefix", temp, "--no-audit", "--no-fund", "--ignore-scripts",
+                f"{CODEX_PACKAGE}@{CODEX_VERSION}")
+            shutil.move(Path(temp) / "node_modules" / CODEX_PACKAGE, dist.parent)
+    for name in [script for script, _ in EVENTS.values()] + ["mcp-server.js"]:
+        if not (dist / name).is_file():
+            raise ValueError(f"Codex integration is missing {name}")
+
+
+def install_hermes(profile, backup_dir, api_url):
+    hermes = ["hermes", "-p", "swarm-pumper"]
+    if not profile.is_dir():
+        run("hermes", "profile", "create", "swarm-pumper", "--no-alias", "--no-credentials")
+    plugin = profile / "plugins/hindsight"
+    if not (plugin / "plugin.yaml").exists():
+        run(*hermes, "plugins", "install", HERMES_SOURCE, "--ref", HERMES_COMMIT, "--enable", "--yes-deps")
+
+    # Apply the local extension to the pinned upstream release in a temporary directory.
+    source = plugin / "__init__.py"
+    manifest = plugin / "plugin.yaml"
+    if not re.search(r"^version:\s*[\"']?2\.1\.3[\"']?\s*$", manifest.read_text(), re.MULTILINE):
+        raise ValueError("The local Hermes memory patch requires Hindsight 2.1.3")
+    if "_share_project_context" not in source.read_text():
+        with tempfile.TemporaryDirectory() as temp:
+            staging = Path(temp)
+            for path in (source, manifest):
+                shutil.copyfile(path, staging / path.name)
+            run("patch", "--batch", "--forward", "--fuzz=0", "-p1", "-i", ROOT / "hermes-project-memory.patch", cwd=temp)
+            compile((staging / source.name).read_text(), str(source), "exec")
+            for path in (source, manifest):
+                install_file(path, (staging / path.name).read_bytes(), backup_dir, "hermes-" + path.name)
+    elif "  - pre_tool_call" not in manifest.read_text():
+        raise ValueError("Hindsight's delegation hook is missing from plugin.yaml")
+
+    config_path = profile / "hindsight/config.json"
+    config = {**read_json(ROOT / "hermes.json"), **read_json(config_path)}
+    config["api_url"] = api_url
+    if config != read_json(config_path):
+        install_file(config_path, format_json(config).encode(), backup_dir, "hermes-hindsight.json")
+    if not re.search(r"^memory:[^\n]*\n(?: +[^\n]*\n)*? +provider: ['\"]?hindsight['\"]?\s*$",
+                     (profile / "config.yaml").read_text(), re.MULTILINE):
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(profile / "config.yaml", backup_dir / "hermes-config.yaml")
+        run(*hermes, "plugins", "enable", "hindsight", "--no-allow-tool-override")
+        if not re.search(r"^memory:[^\n]*\n(?: +[^\n]*\n)*? +provider: ['\"]?hindsight['\"]?\s*$",
+                         (profile / "config.yaml").read_text(), re.MULTILINE):
+            raise ValueError("Select hindsight as the external provider with hermes -p swarm-pumper memory setup")
+    run(*hermes, "memory", "status")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--api-port", default=8888, type=int)
+    args = parser.parse_args()
+    if not 1 <= args.api_port <= 65535:
+        parser.error("--api-port must be between 1 and 65535")
+    os.umask(0o077)
+    home = Path.home()
+    codex = home / ".codex"
+    hindsight = home / ".hindsight"
+    dist = hindsight / "coding-agents/dist"
+    profile = home / ".hermes/profiles/swarm-pumper"
+    node = shutil.which("node")
+    if not node:
+        raise ValueError("Node.js is required")
+    backup_dir = hindsight / "backups/dotfiles" / datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    api_url = f"http://127.0.0.1:{args.api_port}"
+
+    toml_path = codex / "config.toml"
+    hooks_path = codex / "hooks.json"
+    coding_path = hindsight / "coding-agent.json"
+    toml = codex_toml(toml_path.read_text() if toml_path.exists() else "", dist, node)
+    hooks = codex_hooks(read_json(hooks_path), dist, node)
+    config = coding_config(home, read_json(coding_path), api_url)
+    ensure_runtime(hindsight, dist)
+    if config != read_json(coding_path):
+        install_file(coding_path, format_json(config).encode(), backup_dir, "coding-agent.json")
+    install_hermes(profile, backup_dir, api_url)
+    install_file(toml_path, toml.encode(), backup_dir, "codex-config.toml")
+    if hooks != read_json(hooks_path):
+        install_file(hooks_path, format_json(hooks).encode(), backup_dir, "codex-hooks.json")
+    print("Review Hindsight hooks in Codex with /hooks. Start new agent sessions to load the settings.")
+    if backup_dir.exists():
+        print(f"Previous settings: {backup_dir}")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
+        raise SystemExit(str(error)) from error

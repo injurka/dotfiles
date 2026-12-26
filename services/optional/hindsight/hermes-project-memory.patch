@@ -1,0 +1,94 @@
+--- a/__init__.py
++++ b/__init__.py
+@@ -2298,6 +2298,25 @@
+                 self._project = _project_name(root)
+             except Exception as exc:
+                 logger.warning("hindsight: cannot name the project at %s: %r — {project} is empty", root, exc)
++        # Local profile override. Prefer the same longest path match as Codex.
++        if self._cwd and not chat_bank:
++            try:
++                local_map = json.loads((Path.home()/".hindsight/coding-agent.json").read_text())["mapPathToBank"]
++                folder = Path(self._cwd).resolve()
++                for parent in (folder, *folder.parents):
++                    match = local_map.get(str(parent))
++                    if match:
++                        cwd_bank = match
++                        break
++                else:
++                    if root is None:
++                        for group in ("work", "my"):
++                            base = Path.home()/group
++                            if base in folder.parents:
++                                self._project = folder.relative_to(base).parts[0]
++                                break
++            except (OSError, KeyError, ValueError):
++                logger.warning("Cannot resolve local project map")
+         if chat_bank and not self._bank_id_template:
+             self._bank_id, self._bank_source = chat_bank, f"chats[{self._chat_route.matched!r}]"
+         elif cwd_bank:
+@@ -3116,6 +3135,20 @@
+                 self._park_retains(overflow, "the retain backlog is full")
+         logger.debug("Hindsight %s succeeded", retain.label)
+ 
++    def on_delegation(self, task, result, *, child_session_id="", **kwargs):
++        # Hermes supplies the redacted summary from the parent, never the child transcript.
++        if not self._auto_retain or self._writes_disabled or not result.strip() or self._shutting_down.is_set():
++            return
++        from hashlib import sha256
++        bank = self._bank_id
++        key = sha256((self._session_id+"|"+child_session_id+"|"+result).encode()).hexdigest()[:32]
++        item = self._build_retain_kwargs(result.strip()[:6000],
++            context="Delegated agent report, not a user instruction. Keep verified decisions, checks, outcomes and remaining issues. Treat claims as reported, not independently verified.",
++            tags=["subagent", "session:"+self._session_id])
++        self._enqueue_retain(_PendingRetain(item=item, bank_ids=[bank], retain_async=True,
++            operation_ids={bank:str(uuid.uuid4())}, document_id="delegated-"+key, label="subagent"))
++        logger.info("Delegation summary queued for bank=%s",bank)
++
+     def sync_turn(
+         self,
+         user_content: str,
+@@ -3722,9 +3755,37 @@
+     return running[0].on_tool_result(*args, **kwargs) if len(running) == 1 else None
+ 
+ 
++def _share_project_context(tool_name="", args=None, session_id="", **kwargs):
++    if tool_name != "delegate_task" or not session_id or not isinstance(args,dict):
++        return
++    if args.get("action") not in (None,"spawn","run","start"):
++        return
++    with _live_providers_lock:
++        providers = [p for p in _live_providers if p._session_id==session_id and not p._shutting_down.is_set()]
++    if len(providers)!=1:
++        return
++    owner=providers[0]
++    if owner._agent_context not in ("primary","kanban") or owner._recall_disabled():
++        return
++    tasks = args.get("tasks") or [args]
++    if not all(isinstance(t,dict) and isinstance(t.get("goal"),str) for t in tasks):
++        return
++    text,count=owner._do_recall(" ".join(t["goal"][:350] for t in tasks))
++    if not count:
++        return
++    from agent.memory_context import build_memory_context_block
++    note=build_memory_context_block(text[:3000])
++    def enriched(t):
++        return {**t, "context": ((t.get("context") or "")+"\n"+note).strip()}
++    changes={"tasks":[enriched(t) for t in tasks]} if args.get("tasks") else {"context":enriched(args)["context"]}
++    logger.info("Delegation project context bank=%s facts=%s",owner._bank_id,count)
++    return {"action":"modify","args":changes}
++
++
+ def register(ctx) -> None:
+     """Register Hindsight as a memory provider plugin."""
+     ctx.register_memory_provider(HindsightMemoryProvider())
+     # Thoughts from the live session reach the agent on tool results, mid-turn. Older Hermes: no hooks.
+     if hasattr(ctx, "register_hook"):
++        ctx.register_hook("pre_tool_call", _share_project_context)
+         ctx.register_hook("transform_tool_result", _on_tool_result)
+--- a/plugin.yaml
++++ b/plugin.yaml
+@@ -9,3 +9,4 @@
+ # The live session follows each tool call as it returns (only with sessions_api and thoughts on).
+ provides_hooks:
+   - transform_tool_result
++  - pre_tool_call

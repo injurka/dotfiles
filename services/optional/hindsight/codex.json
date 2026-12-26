@@ -1,0 +1,38 @@
+{
+  "serverMode": "self-hosted",
+  "apiUrl": "http://127.0.0.1:8888",
+  "autoUpdate": false,
+  "optInOnly": true,
+  "optInPaths": [
+    "my",
+    "work"
+  ],
+  "mapPathToBank": {
+    "Documents/obsidian-mark/Personal Note/Travel": "travel",
+    "work": "work",
+    "my/trip-scheduler": "trip-scheduler",
+    "my/world-alert": "world-alert",
+    "my/insight-book": "insight-book"
+  },
+  "bankIdTemplate": "{gitProject}",
+  "autoInject": "recall",
+  "autoInjectEveryTurns": 1,
+  "recallOptions": {
+    "types": [
+      "observation",
+      "world",
+      "experience"
+    ],
+    "max_tokens": 1800,
+    "budget": "mid"
+  },
+  "sessionsApi": true,
+  "retainSessions": true,
+  "retainActions": false,
+  "gitIngest": "none",
+  "autoSeed": false,
+  "codebaseSurvey": false,
+  "pageTriggerType": "manual",
+  "showHookNotices": true,
+  "manageBankConfig": false
+}

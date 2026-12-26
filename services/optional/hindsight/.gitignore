@@ -1,0 +1,12 @@
+*.zip
+*.dump
+*.sql
+*.sql.gz
+*.tar
+*.tar.gz
+*.age
+*.gpg
+auth.json
+credentials.json
+backups/
+chatgpt-auth/

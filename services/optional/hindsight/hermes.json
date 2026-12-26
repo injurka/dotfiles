@@ -1,0 +1,45 @@
+{
+  "mode": "local_external",
+  "timeout": 120,
+  "idle_timeout": 300,
+  "retain_tags": "",
+  "observation_scopes": "",
+  "retain_source": "swarm-pumper",
+  "retain_strategy": "",
+  "retain_user_prefix": "User",
+  "retain_assistant_prefix": "Assistant",
+  "retain_context": "conversation between Hermes Agent and the User",
+  "retain_indicator": true,
+  "recall_indicator": true,
+  "recall_sync": true,
+  "banks": {
+    "hermes": {
+      "bankId": "hermes",
+      "budget": "mid",
+      "enabled": true
+    }
+  },
+  "reflect_budget": "",
+  "api_url": "http://127.0.0.1:8888",
+  "bank_id": "hermes",
+  "recall_budget": "mid",
+  "bank_id_template": "{project}",
+  "trusted_project_dirs": [],
+  "mirror_to_own_bank": false,
+  "additional_banks": [],
+  "recall_additional_banks": [
+    "personal"
+  ],
+  "auto_retain": true,
+  "retain_kanban": true,
+  "retain_cron": false,
+  "retain_tool_outputs": false,
+  "mirror_builtin_memory": false,
+  "sessions_api": true,
+  "auto_recall": true,
+  "recall_types": [
+    "observation",
+    "world",
+    "experience"
+  ]
+}

@@ -182,12 +182,47 @@ local function canonical(combo)
  table.sort(t); t[#t+1]=key
  return table.concat(t," + ")
 end
+-- Keep these keys free in both end-4 and the imported HyDE bindings.
+local disabled = {
+ ["SUPER + T"] = true,
+ ["ALT + CTRL + T"] = true,
+ ["SUPER + W"] = true,
+ ["ALT + SUPER + SPACE"] = true,
+ ["SUPER + COMMA"] = true,
+ ["CTRL + SUPER + S"] = true,
+ ["ALT + SUPER + P"] = true,
+ ["CTRL + SUPER + T"] = true,
+ ["CTRL + SHIFT + SUPER + D"] = true,
+ ["ALT + SUPER + DOWN"] = true,
+ ["SHIFT + SUPER + T"] = true,
+ ["SHIFT + SUPER + Y"] = true,
+ ["SHIFT + SUPER + U"] = true,
+ ["ALT + CTRL + SHIFT + SUPER + W"] = true,
+ ["SUPER + K"] = true,
+ ["CTRL + SUPER + BACKSLASH"] = true,
+ ["ALT + SHIFT + SUPER + MOUSE:273"] = true,
+ ["ALT + SUPER + F1"] = true,
+ ["ALT + SUPER + F11"] = true,
+ ["ALT + SUPER + F12"] = true,
+ ["F10"] = true,
+ ["F11"] = true,
+ ["F12"] = true,
+ ["SUPER + DELETE"] = true,
+}
+-- Workspace 11–20 shortcuts, with NumLock on and off.
+for _, key in ipairs({"1","2","3","4","5","6","7","8","9","0",
+                      "END","DOWN","NEXT","LEFT","BEGIN","RIGHT","HOME","UP","PRIOR","INSERT"}) do
+ disabled["SUPER + KP_" .. key] = true
+ disabled["SHIFT + SUPER + KP_" .. key] = true
+end
+local upstream = true
 local original = hl.bind
 hl.bind = function(combo, action, ...)
  local k=canonical(combo)
  -- Bare Super handlers conflict with US/RU switching; raw keycodes could
  -- alias a preserved numeric workspace shortcut.
- if protected[k] or combo:match("code:") or k:match("SUPER_[LR]$") then return end
+ if disabled[k] then return end
+ if upstream and (protected[k] or combo:match("code:") or k:match("SUPER_[LR]$")) then return end
  return original(combo, action, ...)
 end
-return function() hl.bind=original end
+return function() upstream = false end

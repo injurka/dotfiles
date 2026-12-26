@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+env_file=${HINDSIGHT_ENV_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/hindsight/stack.env}
+if [[ ! -r "$env_file" ]]; then
+  printf 'Hindsight environment file is missing: %s\n' "$env_file" >&2
+  exit 1
+fi
+
+exec docker compose --env-file "$env_file" \
+  --project-name "${HINDSIGHT_COMPOSE_PROJECT:-hindsight}" \
+  --file "$root/compose.yaml" "$@"
