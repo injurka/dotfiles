@@ -1,0 +1,4 @@
+interface:
+  display_name: "Hermes Kanban — планирование досок"
+  short_description: "Параллельные задачи, Sol и Astra, субагенты и проверки"
+  default_prompt: "Используй $hermes-kanban-routing для создания доски Hermes Kanban. Распредели задачи по независимым веткам, выбери модели, reasoning, проверки и полезные ревью субагентов."

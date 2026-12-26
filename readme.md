@@ -9,6 +9,7 @@
 | [Пакеты](packages/readme.md) | Выбрать профиль, посмотреть недостающие программы или сравнить ПК с полным снимком pacman |
 | [Hyprland и end-4](end4/readme.md) | Перенести Quickshell, настройки, обои, Maple Mono и Wayland-сессию |
 | [Разработка](development/readme.md) | Восстановить Node.js, Bun, Rust, Python, CLI и расширения VS Code |
+| [Навыки агентов](skills/readme.md) | Найти навыки Codex и Hermes, сверить версии и восстановить планировщик Kanban |
 | [Службы](services/readme.md) | Сверить системный и пользовательский автозапуск systemd |
 | [rEFInd](refind/readme.md) | Подключить тему Nocturne к уже установленному rEFInd |
 
