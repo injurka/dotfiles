@@ -1,6 +1,6 @@
 import datetime as dt
 import importlib.util
-import os
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -45,6 +45,25 @@ END:VCALENDAR
 '''
 
 class CalendarTests(unittest.TestCase):
+    def setUp(self):
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(calendar, 'STATE', tmp/'calendars'))
+        self.enterContext(patch.object(calendar, 'LEGACY_STATE', tmp/'legacy'))
+
+    def test_public_events_use_calendar_categories_and_omit_private_feed_urls(self):
+        config = {'calendars': [
+            {'id': 'first', 'name': 'A', 'category': ' Work ', 'url': 'https://example.org/private-a'},
+            {'id': 'second', 'name': 'B', 'category': 'WORK', 'url': 'https://example.org/private-b'},
+            {'id': 'third', 'name': 'C', 'category': 'Study'},
+        ]}
+        cache = {item['id']: {'events': [{'id': item['id']}]} for item in config['calendars']}
+        payload = calendar.result_payload(config, cache)
+        for key in ('events', 'calendars'):
+            self.assertEqual([item['categoryKey'] for item in payload[key]], ['work', 'work', 'study'])
+        self.assertTrue(all(event['readOnly'] for event in payload['events']))
+        self.assertNotIn('private-', json.dumps(payload))
+        self.assertNotIn('categoryKey', cache['first']['events'][0])
+
     def test_recurrence_and_timezone(self):
         events = calendar.expand(ICS, dt.datetime(2026,10,18), dt.datetime(2026,10,24))
         self.assertEqual(len(events), 4)

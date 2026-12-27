@@ -2,10 +2,28 @@
 
 Снимок основных каталогов. [Проверка и восстановление](readme.md).
 
-## Codex · 2
+## Codex · 20
 
+- [backend-access-control](backend-access-control/SKILL.md)
+- [backend-api-contracts](backend-api-contracts/SKILL.md)
+- [backend-architecture](backend-architecture/SKILL.md)
+- [backend-integrations](backend-integrations/SKILL.md)
+- [backend-jobs](backend-jobs/SKILL.md)
+- [backend-observability](backend-observability/SKILL.md)
+- [backend-persistence](backend-persistence/SKILL.md)
+- [backend-refactoring](backend-refactoring/SKILL.md)
+- [backend-testing](backend-testing/SKILL.md)
 - [dotfiles-apply-active](dotfiles-apply-active/SKILL.md)
+- [dotfiles-menu](dotfiles-menu/SKILL.md)
+- [frontend-architecture](frontend-architecture/SKILL.md)
+- [frontend-components](frontend-components/SKILL.md)
+- [frontend-data-flow](frontend-data-flow/SKILL.md)
+- [frontend-refactoring](frontend-refactoring/SKILL.md)
+- [frontend-testing](frontend-testing/SKILL.md)
+- [fullstack-change](fullstack-change/SKILL.md)
 - [hermes-kanban-routing](hermes-kanban-routing/SKILL.md)
+- [ui-engineering](ui-engineering/SKILL.md)
+- [vue-nuxt-expert](vue-nuxt-expert/SKILL.md)
 
 ## Общие · 36
 

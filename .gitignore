@@ -17,4 +17,6 @@ secrets.*
 *~
 .cache/
 __pycache__/
+*.py[cod]
+end4/home/.config/quickshell/ii/scripts/*/backups/
 node_modules/

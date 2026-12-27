@@ -103,7 +103,20 @@ def report(label, names):
 
 def diff(saved, live):
     common = saved.keys() & live.keys()
-    report("Отсутствуют явные", {n for n in saved.keys() - live.keys() if saved[n][1] == "explicit"})
+    missing = saved.keys() - live.keys()
+    # Keep the inventory usable while a new snapshot is being classified.
+    try:
+        groups, manual, profiles = catalog(saved)
+    except ValueError as error:
+        print(f"Распределение не проверено: {error}", file=sys.stderr)
+        report("Отсутствуют явные", {n for n in missing if saved[n][1] == "explicit"})
+    else:
+        default = select(groups, profiles, ["default"])
+        extra = select(groups, profiles, ["full"]) - default
+        report("Нет из профиля default", missing & default)
+        report("Нет из остальных групп full", missing & extra)
+        report("Нет из ручных списков", missing & set().union(*manual.values()))
+        report("Нет из исключённых (ожидаемо)", missing & set().union(*lists("excluded").values()))
     report("Новые явные", {n for n in live.keys() - saved.keys() if live[n][1] == "explicit"})
     report("Сменили причину установки", {n for n in common if saved[n][1] != live[n][1]})
     report("Сменили native/foreign", {n for n in common if saved[n][2] != live[n][2]})

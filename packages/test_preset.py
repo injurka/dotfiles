@@ -38,6 +38,27 @@ class CatalogTests(unittest.TestCase):
         self.assertTrue(selected.isdisjoint(groups["build-extra"] + groups["preview"]))
         self.assertTrue({"kitty", "dolphin", "mpv-full", "qt6ct", "webkit2gtk-4.1"} <= selected)
 
+    def test_diff_distinguishes_excluded_manual_and_profile_packages(self):
+        saved = preset.baseline()
+        groups, manual, profiles = preset.catalog(saved)
+        default = preset.select(groups, profiles, ["default"])
+        extra = preset.select(groups, profiles, ["full"]) - default
+        chosen = [min(default), min(extra), min(set().union(*manual.values())), "waybar"]
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            preset.diff(saved, {k: v for k, v in saved.items() if k not in chosen})
+        rows = output.getvalue().splitlines()
+        for row, name in zip(rows[:4], chosen, strict=True):
+            self.assertTrue(row.endswith(f"(1) {name}"), row)
+        self.assertIn("исключённых", rows[3])
+
+    def test_diff_still_reports_new_inventory_before_classification(self):
+        saved = {"unclassified": ("1", "explicit", "native")}
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            preset.diff(saved, {})
+        self.assertIn("Отсутствуют явные (1) unclassified", out.getvalue())
+
     def test_foreign_package_in_group(self):
         saved = preset.baseline()
         saved["git"] = "1", "explicit", "foreign"

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Контракты API"
+  short_description: "Спроектировать и изменить API с учётом потребителей"
+  default_prompt: "Используй $backend-api-contracts, чтобы проверить совместимость контракта, валидацию и поведение API при ошибках."

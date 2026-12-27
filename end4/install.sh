@@ -136,24 +136,25 @@ if [[ "$MODE" == "full" && (-e "$SESSION_TARGET" || -L "$SESSION_TARGET") ]]; th
   fi
 fi
 
-if [[ "$DRY_RUN" != true ]]; then
-  for relative in .config/qt6ct/qt6ct.conf .config/hypr .config/quickshell/ii .config/illogical-impulse/config.json .config/systemd/user/voice-assistant.service .config/fish/conf.d/end4-git-aliases.fish Wallpapers .local/bin/start-end4-hyprland; do
-    target="$HOME/$relative"
-    if [[ -L "$target" ]]; then
-      echo "Refusing to write through a symlink: $target" >&2
-      exit 1
-    fi
-  done
+SNAPSHOT_FILES=(
+  .config/hypr .config/quickshell/ii .config/illogical-impulse/config.json
+  .config/systemd/user/voice-assistant.service .config/fish/conf.d/end4-git-aliases.fish
+  Wallpapers .local/bin/start-end4-hyprland
+)
+python3 "$ROOT/snapshot.py" "$SOURCE_HOME" "$HOME" "$ORIGINAL_HOME" "${SNAPSHOT_FILES[@]}"
+if [[ -L "$HOME/.config/hypr/monitors.lua" ]]; then
+  echo "Refusing to write through a symlink: $HOME/.config/hypr/monitors.lua" >&2
+  exit 1
 fi
 
-python3 - "$SOURCE_HOME" "$HOME" "$FONT_TARGET" "${#REMOVED_QUICKSHELL_PATHS[@]}" "${REMOVED_QUICKSHELL_PATHS[@]}" .config/matugen/config.toml "$VICINAE_PLUGIN" "${VICINAE_FILES[@]}" <<'PY'
+python3 - "$HOME" "$FONT_TARGET" "${#REMOVED_QUICKSHELL_PATHS[@]}" "${REMOVED_QUICKSHELL_PATHS[@]}" .config/matugen/config.toml "$VICINAE_PLUGIN" "${VICINAE_FILES[@]}" <<'PY'
 from pathlib import Path
 import sys
 
-source_home, home, font_target = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
-removed_count = int(sys.argv[4])
-removed_quickshell_paths = [Path(item) for item in sys.argv[5:5 + removed_count]]
-vicinae_paths = [Path(item) for item in sys.argv[5 + removed_count:]]
+home, font_target = Path(sys.argv[1]), Path(sys.argv[2])
+removed_count = int(sys.argv[3])
+removed_quickshell_paths = [Path(item) for item in sys.argv[4:4 + removed_count]]
+vicinae_paths = [Path(item) for item in sys.argv[4 + removed_count:]]
 for relative in vicinae_paths:
     target = home / relative
     for current in (target, *target.parents):
@@ -163,27 +164,6 @@ for relative in vicinae_paths:
     if target.exists() and not target.is_file():
         print("Refusing to replace a non-file path: " + str(target), file=sys.stderr)
         raise SystemExit(1)
-for relative in [Path(".config/hypr"), Path(".config/quickshell/ii"),
-                 Path(".config/illogical-impulse/config.json"),
-                 Path(".config/systemd/user/voice-assistant.service"),
-                 Path(".config/fish/conf.d/end4-git-aliases.fish"), Path("Wallpapers"),
-                 Path(".local/bin/start-end4-hyprland")]:
-    source = source_home / relative
-    candidates = [source] if source.is_file() else list(source.rglob("*")) if source.is_dir() else []
-    if relative == Path(".config/hypr"):
-        candidates.append(source / "monitors.lua")
-    for item in candidates:
-        if item.is_symlink():
-            continue
-        target = home / item.relative_to(source_home)
-        current = target
-        while current == home or home in current.parents:
-            if current.is_symlink():
-                print("Refusing to write through a symlink: " + str(current), file=sys.stderr)
-                raise SystemExit(1)
-            if current == home:
-                break
-            current = current.parent
 qt_config = home / ".config/qt6ct/qt6ct.conf"
 for current in (font_target, *font_target.parents, qt_config, *qt_config.parents):
     if current.is_symlink():
@@ -252,7 +232,7 @@ fi
 backup_root="$HOME/.local/state/end4-transfer-backups"
 mkdir -p "$backup_root"
 backup="$(mktemp -d "$backup_root/$(date +%Y%m%d-%H%M%S)-XXXXXX")"
-for relative in .config/qt6ct/qt6ct.conf .config/hypr .config/quickshell/ii .config/illogical-impulse/config.json .config/systemd/user/voice-assistant.service .config/fish/conf.d/end4-git-aliases.fish Wallpapers .local/bin/start-end4-hyprland .config/matugen/config.toml "$VICINAE_PLUGIN" "${VICINAE_FILES[@]}"; do
+for relative in .config/qt6ct/qt6ct.conf "${SNAPSHOT_FILES[@]}" .config/matugen/config.toml "$VICINAE_PLUGIN" "${VICINAE_FILES[@]}"; do
   target="$HOME/$relative"
   if [[ -e "$target" || -L "$target" ]]; then
     mkdir -p "$backup/$(dirname -- "$relative")"
@@ -281,21 +261,15 @@ fi
 
 python3 "$ROOT/qt6-fonts.py" --apply "$HOME/.config"
 
-for relative in .config/hypr .config/quickshell/ii .config/illogical-impulse/config.json .config/systemd/user/voice-assistant.service .config/fish/conf.d/end4-git-aliases.fish Wallpapers .local/bin/start-end4-hyprland "${VICINAE_FILES[@]}"; do
-  source="$SOURCE_HOME/$relative"
+python3 "$ROOT/snapshot.py" --apply "$SOURCE_HOME" "$HOME" "$ORIGINAL_HOME" "${SNAPSHOT_FILES[@]}"
+for relative in "${VICINAE_FILES[@]}"; do
   target="$HOME/$relative"
-  [[ -e "$source" ]] || continue
   if [[ -L "$target" ]]; then
     echo "Refusing to write through a symlink: $target" >&2
     exit 1
   fi
-  if [[ -d "$source" ]]; then
-    mkdir -p "$target"
-    cp -a -- "$source/." "$target/"
-  else
-    mkdir -p "$(dirname -- "$target")"
-    cp -a -- "$source" "$target"
-  fi
+  mkdir -p "$(dirname -- "$target")"
+  cp -a -- "$SOURCE_HOME/$relative" "$target"
 done
 python3 "$ROOT/vicinae/matugen.py" "$HOME/.config/matugen/config.toml"
 python3 - "$HOME" "${REMOVED_QUICKSHELL_PATHS[@]}" <<'PY'
@@ -327,41 +301,16 @@ mkdir -p "$(dirname -- "$FONT_TARGET")"
 mkdir -p "$FONT_TARGET"
 cp -a -- "$FONT_SOURCE/." "$FONT_TARGET/"
 
-python3 - "$SOURCE_HOME" "$HOME" "$ORIGINAL_HOME" "$MONITOR_SCALE" <<'PY'
+python3 - "$HOME" "$MONITOR_SCALE" <<'PY'
 from pathlib import Path
 import sys
 
-source_home = Path(sys.argv[1])
-home = Path(sys.argv[2])
-old_home = sys.argv[3].encode()
-scale = sys.argv[4]
-relative_paths = [Path(".config/hypr"), Path(".config/quickshell/ii"),
-                  Path(".config/illogical-impulse/config.json"), Path("Wallpapers"),
-                  Path(".config/systemd/user/voice-assistant.service"),
-                  Path(".config/fish/conf.d/end4-git-aliases.fish"),
-                  Path(".local/bin/start-end4-hyprland")]
-
-# Rewrite only files that came from this snapshot. Data on the target computer,
-# such as calendar entries and notification history, is left untouched.
-for relative in relative_paths:
-    source = source_home / relative
-    target = home / relative
-    if source.is_dir():
-        source_files = [path for path in source.rglob("*") if path.is_file() and not path.is_symlink()]
-        pairs = [(path, target / path.relative_to(source)) for path in source_files]
-    elif source.is_file() and not source.is_symlink():
-        pairs = [(source, target)]
-    else:
-        pairs = []
-    for source_path, target_path in pairs:
-        if not target_path.is_file() or target_path.is_symlink():
-            continue
-        data = target_path.read_bytes()
-        if old_home in data and b"\0" not in data:
-            target_path.write_bytes(data.replace(old_home, str(home).encode()))
-
+home, scale = Path(sys.argv[1]), sys.argv[2]
 hypr = home / ".config/hypr"
-(hypr / "monitors.lua").write_text(
+monitor = hypr / "monitors.lua"
+if any(path.is_symlink() for path in (monitor, *monitor.parents)):
+    raise SystemExit(f"Refusing to write through a symlink: {monitor}")
+monitor.write_text(
     "-- Portable profile: automatically select connected displays.\n"
     "hl.monitor({ output = \"\", mode = \"preferred\", position = \"auto\", scale = " + scale + " })\n"
 )

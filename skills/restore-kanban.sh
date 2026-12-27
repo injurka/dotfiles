@@ -14,8 +14,9 @@ copy_skill() {
     cp -R "$here/$name/." "$target/"
     printf 'Установлено %s\n' "$target"
 }
-if [[ -d "$HOME/.codex" ]]; then
-    copy_skill hermes-kanban-routing "$HOME/.codex/skills"
+codex_home="${CODEX_HOME:-$HOME/.codex}"
+if [[ -d "$codex_home" ]]; then
+    copy_skill hermes-kanban-routing "$codex_home/skills"
 else
     echo 'Codex не найден'
 fi

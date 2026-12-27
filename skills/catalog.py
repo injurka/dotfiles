@@ -3,12 +3,16 @@ import argparse
 import difflib
 import json
 import subprocess
+import sys
 from pathlib import Path
+
+sys.dont_write_bytecode = True
+
+from skill_bundle import DEST as CODEX
 
 HERE = Path(__file__).resolve().parent
 HOME = Path.home()
 SHARED = HOME / ".agents/skills"
-CODEX = HOME / ".codex/skills"
 HERMES = HOME / ".hermes"
 SWARM = HERMES / "profiles/swarm-pumper/skills"
 ROUTING = "hermes-kanban-routing"
@@ -74,9 +78,14 @@ def local(used):
 
 def check():
     before = (HERE / "catalog.md").read_text().splitlines()
-    changes = list(difflib.unified_diff(before, snapshot().splitlines(), "dotfiles", "local", lineterm=""))
+    try:
+        changes = list(difflib.unified_diff(before, snapshot().splitlines(), "dotfiles", "local", lineterm=""))
+    except (OSError, ValueError, SystemExit) as error:
+        changes = [f"Каталог не сверен: {error}"]
+    if subprocess.run([sys.executable, "-B", str(HERE / "codex.py"), "check"]).returncode:
+        changes.append("Проверь ссылки Codex через python3 skills/codex.py plan")
     for name, root in [(ROUTING, CODEX), (ROUTING, SWARM / "autonomous-ai-agents"),
-                       (CAMPAIGNS, SWARM / "autonomous-ai-agents"), ("dotfiles-apply-active", CODEX)]:
+                       (CAMPAIGNS, SWARM / "autonomous-ai-agents")]:
         for path in sorted((HERE / name).rglob("*")):
             if not path.is_file() or "__pycache__" in path.parts:
                 continue

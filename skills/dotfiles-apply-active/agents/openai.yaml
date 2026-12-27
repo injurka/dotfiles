@@ -1,0 +1,4 @@
+interface:
+  display_name: "Применение dotfiles"
+  short_description: "Объединить и проверить настройки активной системы"
+  default_prompt: "Используй $dotfiles-apply-active, чтобы применить мои изменения из dotfiles с сохранением локальных правок и проверкой результата."

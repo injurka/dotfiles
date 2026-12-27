@@ -1,0 +1,4 @@
+interface:
+  display_name: "Vue и Nuxt"
+  short_description: "Разобрать реактивность, SSR и гидратацию Nuxt"
+  default_prompt: "Используй $vue-nuxt-expert, чтобы разобрать реактивные зависимости и жизненный цикл компонента в этом проекте."
