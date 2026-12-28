@@ -5,9 +5,11 @@ import os
 from pathlib import Path
 import runpy
 import subprocess
+import struct
 import tempfile
+import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1] / 'services/optional/freeze-watch'
 
@@ -18,6 +20,8 @@ class Recorder(unittest.TestCase):
         self.watch = runpy.run_path(str(ROOT / 'freeze-watch'))
         self.scope = self.watch['watch'].__globals__
         self.scope['STATE'] = self.home/'events'
+        self.scope.update(start_frames=lambda: self.watch['FrameProbe'](),
+                          device_snapshot=lambda _: ({}, {}))
 
     def test_thresholds(self):
         row = dict(interval_ms=1000, hypr_ms=.15, memory_psi_ms=0, cpu_psi_ms=0, io_psi_ms=0)
@@ -27,6 +31,47 @@ class Recorder(unittest.TestCase):
                                      ('cpu_psi_ms', 650, 'cpu'), ('io_psi_ms', 250, 'io')]:
             self.assertEqual(self.watch['triggers']({**row, field: value}), [reason])
 
+    def test_btrfs_only_triggers_on_fresh_commit_or_new_record(self):
+        baseline = dict(ts='0', t=0, commits=10, last_ms=17774, peak_ms=17774,
+                        total=1, idle=1, cpu=0, memory=0, io=0)
+        def measure(**changes):
+            curr = dict(baseline, t=1, **changes)
+            row = self.watch['delta'](baseline, curr, .1)
+            return self.watch['triggers'](row)
+        self.assertEqual(measure(), [])
+        self.assertEqual(measure(commits=11, last_ms=499), [])
+        self.assertEqual(measure(commits=11, last_ms=500), ['btrfs'])
+        self.assertEqual(measure(commits=12, last_ms=2, peak_ms=18000), ['btrfs'])
+        self.assertEqual(measure(commits=1, peak_ms=19000), [])
+
+    def test_independent_triggers_and_rolling_minute(self):
+        saved = []
+        ticks = iter(range(65))
+        def sample(*_):
+            t = next(ticks)
+            return dict(ts=str(t), t=t, boot=t, total=t*1000, idle=t*700,
+                        io=400000*max(0,t-60), cpu=0, memory=0, avail=1000, swap=12,
+                        commits=int(t>=62), last_ms=800)
+        probe = Mock()
+        probe.collect.side_effect = lambda: {'DP-1': dict(latency_ms=250 if probe.collect.call_count>=63 else 249,
+                                                        count=4, hw_count=4, gap_ms=550)}
+        self.scope.update(live_socket=lambda: ('socket', 7), sample=sample, start_frames=lambda: probe,
+                          hardware=lambda: (None, None, self.home/'sda/stat'), io_snapshot=lambda _: ({}, 0, {}),
+                          proc_table=lambda: (0, {}), save=saved.append, kernel=lambda: [],
+                          processes=lambda *_: {}, probe=lambda _: .1)
+        with patch('time.sleep'), patch('signal.signal'), self.assertRaises(StopIteration):
+            self.watch['watch']()
+        self.assertEqual([e['reason'] for e in saved], [['io'], ['btrfs','io'], ['frames','io']])
+        latest = saved[-1]
+        self.assertEqual([r['ts'] for r in latest['samples']], list(map(str, range(4,64))))
+        self.assertEqual([r['ts'] for r in latest['disk_io']['history']], list(map(str, range(4,64))))
+        self.watch['save'](latest)
+        # Check the public CLI against the same report via the real saver.
+        with patch('sys.stdout', new_callable=io.StringIO) as out:
+            self.watch['cli']('frames')
+            self.assertIn('DP-1 250 мс', out.getvalue())
+            self.assertIn('Btrfs 800 мс', out.getvalue())
+
     def test_rotation_and_access(self):
         for i in range(30):
             self.watch['save']({'index': i})
@@ -35,7 +80,7 @@ class Recorder(unittest.TestCase):
         self.assertTrue(all(p.stat().st_mode & 0o777 == 0o600 for p in files))
         self.assertEqual(self.scope['STATE'].stat().st_mode & 0o777, 0o700)
         with self.assertRaises(ValueError):
-            self.watch['save']({'note': 'x' * 65536})
+            self.watch['save']({'note': 'x' * self.watch['REPORT_LIMIT']})
 
     def test_kernel_only_records_categories(self):
         event = json.dumps({'MESSAGE': 'GPU reset private message', '__REALTIME_TIMESTAMP': '123000'})
@@ -184,12 +229,185 @@ class Recorder(unittest.TestCase):
             self.assertEqual(out.getvalue().count('доступно PID 7/9'), 6)
 
     def test_report_limit_keeps_latest_io_and_summary(self):
-        history = [dict(ts=str(i), rows=['я'*2000]) for i in range(20)]
+        history = [dict(ts=str(i), rows=['я'*500]*6) for i in range(60)]
         path = self.watch['save'](dict(disk_io=dict(history=history, top=['writer'])))
-        self.assertLessEqual(path.stat().st_size, 65536)
+        self.assertLessEqual(path.stat().st_size, self.watch['REPORT_LIMIT'])
         disk = json.loads(path.read_bytes())['disk_io']
-        self.assertEqual(disk['history'][-1]['ts'], '19')
+        self.assertEqual(len(disk['history']), 60)
+        self.assertEqual(len(disk['history'][-1]['rows']), 6)
+        self.assertEqual(disk['history'][-1]['ts'], '59')
         self.assertEqual(disk['top'], ['writer'])
+
+
+    def frame_probe(self):
+        probe = self.watch['FrameProbe']()
+        probe.pres, probe.free, probe.next_id = 4, [], 20
+        probe.sock = Mock()
+        probe.layers, probe.pending = {}, {}
+        state = dict(name='DP-1', surface=7, buf=8, on=True, ready=True, pending=False, last=None)
+        probe.outputs = {5: state, 6: dict(state, name='DP-2', ready=False)}
+        probe.powers = {9: state}
+        probe.dispatch(4, 0, struct.pack('=I', time.CLOCK_MONOTONIC))
+        return probe
+
+    def test_frame_latency_uses_presentation_time_not_delivery_time(self):
+        probe = self.frame_probe()
+        for start_ms, delay_ms, flags in [(0, 7, 4), (250, 125, 0)]:
+            start = 10 + start_ms / 1000
+            with patch('time.monotonic', return_value=start), patch('time.monotonic_ns', return_value=int(start*1e9)), \
+                    patch('time.clock_gettime', return_value=start+3):
+                probe.submit()
+                probe.submit()
+            feedback, = probe.pending
+            probe.dispatch(feedback, 0, struct.pack('=I', 5))
+            shown = struct.pack('=7I', 0, 10, (start_ms+delay_ms)*10**6, 0, 0, 0, flags)
+            with patch('time.monotonic_ns', return_value=10_500_000_000), patch('time.clock_gettime', return_value=13.5):
+                probe.dispatch(feedback, 1, shown)
+        self.assertEqual(probe.collect(), {'DP-1': dict(count=2, hw_count=1, latency_ms=125, gap_ms=368)})
+        self.assertEqual(probe.collect(), {})
+
+    def test_frame_discard_dpms_and_wrong_output_clear_gap(self):
+        for reason in ('discard', 'dpms', 'other-output'):
+            with self.subTest(reason=reason):
+                probe = self.frame_probe()
+                state = probe.outputs[5]
+                state.update(pending=True, last=9_000_000_000)
+                probe.pending[21] = (state, 10_000_000_000, 0)
+                if reason == 'dpms':
+                    probe.dispatch(9, 0, struct.pack('=I', 0))
+                    self.assertFalse(state['on'])
+                    probe.dispatch(9, 0, struct.pack('=I', 1))
+                    self.assertTrue(state['on'])
+                if reason == 'other-output':
+                    probe.dispatch(21, 0, struct.pack('=I', 6))
+                with patch('time.monotonic_ns', return_value=11*10**9), patch('time.clock_gettime', return_value=11):
+                    if reason == 'discard':
+                        probe.dispatch(21, 2, b'')
+                    else:
+                        probe.dispatch(21, 1, struct.pack('=7I', 0, 10, 500_000_000, 0, 0, 0, 4))
+                self.assertFalse(probe.pending)
+                self.assertFalse(state['pending'])
+                self.assertIsNone(state['last'])
+                self.assertEqual(probe.collect(), {})
+
+    def test_frame_rejects_suspend_and_invalid_time(self):
+        for boot, shown in [(50, 10), (11, 9), (11, 12)]:
+            with self.subTest(boot=boot, shown=shown):
+                probe = self.frame_probe()
+                state = probe.outputs[5]
+                state.update(pending=True, last=8_000_000_000)
+                probe.pending[21] = (state, 10_000_000_000, 0)
+                with patch('time.monotonic_ns', return_value=11*10**9), patch('time.clock_gettime', return_value=boot):
+                    probe.dispatch(21, 1, struct.pack('=7I', 0, shown, 0, 0, 0, 0, 4))
+                self.assertIsNone(state['last'])
+                self.assertFalse(state['pending'])
+                self.assertEqual(probe.collect(), {})
+
+    def test_frame_probe_lost_feedback_and_opt_out(self):
+        probe = self.frame_probe()
+        st = probe.outputs[5]
+        st.update(on=False, pending=True)
+        probe.pending[21] = (st, 1, 0)
+        with patch('time.monotonic_ns', return_value=31_000_000_000):
+            probe.submit()
+            st['on'] = True
+            with self.assertRaises(OSError):
+                probe.submit()
+        self.assertEqual(probe.collect(), {})
+        with patch.dict(os.environ, FREEZE_WATCH_FRAMES='0'), patch('threading.Thread') as thread:
+            self.assertEqual(self.watch['start_frames']().state, 'disabled')
+            thread.assert_not_called()
+
+    def test_frame_packet_handles_partial_reads_and_invalid_sizes(self):
+        probe = self.frame_probe()
+        first = struct.pack('=III', 21, 12 << 16, 5)
+        second = struct.pack('=II', 21, (8 << 16) | 2)
+        probe.data = first[:3]
+        probe.sock.recv.side_effect = [first[3:9], first[9:]+second, b'']
+        self.assertEqual(probe.packet(), (21, 0, first[8:]))
+        self.assertEqual(probe.packet(), (21, 2, b''))
+        with self.assertRaises(OSError):
+            probe.packet()
+        for length in (4, 9):
+            probe.data = struct.pack('=II', 21, length << 16)
+            with self.assertRaises(ValueError):
+                probe.packet()
+
+
+    def test_device_samples_only_real_disks_and_direct_groups(self):
+        block, proc, cg = (self.home / name for name in ('block', 'proc', 'cg'))
+        self.scope.update(DEV_BLOCK=block, DEV_PROC=proc, DEV_CGROUP=cg)
+        for name, dev in [('sda', '8:0'), ('sda1', '8:1'), ('nvme0n1', '259:0'),
+                          ('nvme0n1p2', '259:2'), ('zram0', '253:0'), ('loop0', '7:0')]:
+            path = block / name
+            path.mkdir(parents=True)
+            (path / 'dev').write_text(dev)
+            (path / 'diskseq').write_text('21')
+            (path / 'stat').write_text('0 0 4 0 0 0 2 0 0 3 0')
+        tasks = {}
+        for pid, group in [(1, 'secret'), (2, 'secret/leaf'), (3, 'secret/leaf'),
+                           (4, 'secret/leaf'), (5, 'secret/leaf'), (6, 'uncovered')]:
+            path = proc / str(pid)
+            path.mkdir(parents=True)
+            (path / 'cgroup').write_text('0::/' + group + '\n')
+            (path / 'stat').write_text(f'{pid} (prefix ) test) ' + '0 ' * 19 + str(pid))
+            tasks[pid, pid] = (f'pid{pid}', 1, 0, 0)
+        for name, members, children in [('secret', '1', 1), ('secret/leaf', '2 3 4 5 7', 0),
+                                         ('uncovered', '6', 0)]:
+            path = cg / name
+            path.mkdir(parents=True)
+            (path / 'cgroup.stat').write_text(f'nr_descendants {children}\n')
+            (path / 'cgroup.procs').write_text(members)
+            if name != 'uncovered':
+                (path / 'io.stat').write_text('8:0 rbytes=50 wbytes=20\n253:0 rbytes=16 wbytes=0')
+        snap, delta = self.watch['device_snapshot'], self.watch['device_delta']
+        before = snap(tasks)
+        (block / 'sda/stat').write_text('0 0 12 0 0 0 4 0 0 6 0')
+        for path in (cg / 'secret', cg / 'secret/leaf'):
+            (path / 'io.stat').write_text('8:0 wbytes=60 rbytes=90\n259:0 rbytes=123 wbytes=0')
+        tasks[5, 5] = ('pid5', 50, 0, 0)
+        tasks[4, 4] = ('pid4', 9, 0, 0)
+        data = delta(before, snap(tasks))
+        self.assertEqual(set(data['devices']), {'sda', 'nvme0n1'})
+        self.assertEqual(data['devices']['sda'], dict(read_bytes=4096, write_bytes=1024, busy_ms=3))
+        self.assertEqual(data['covered'], 4)
+        self.assertEqual(data['apps'], [dict(device='sda', pid=2, name='pid2', members=5,
+                                              read_bytes=40, write_bytes=40,
+                                              peers=[dict(pid=5, name='pid5'), dict(pid=4, name='pid4')])])
+        self.assertNotIn('secret', json.dumps(data))
+        (proc / '2/stat').write_text('2 (reused) ' + '0 ' * 19 + '10000')
+        self.assertEqual(delta(before, snap(tasks))['covered'], 3)
+        (block / 'sda/diskseq').write_text('22')
+        data = delta(before, snap(tasks))
+        self.assertNotIn('sda', data['devices'])
+        self.assertEqual(data['apps'], [])
+
+    def test_device_resets_reuse_and_rank_caps(self):
+        delta = self.watch['device_delta']
+        def snapshot(disk_read, group_read, ticks):
+            disks = {'8:0': (('sda', 7), disk_read, 10, 30)}
+            groups = {pid: ({pid}, {(pid, ticks): ('app', 1, 0, 0)},
+                            {'8:0': (group_read * pid, 100)})
+                      for pid in range(1, 10)}
+            return disks, groups
+        before = snapshot(80, 10, 1)
+        self.assertEqual(delta(before, snapshot(79, 20, 1))['devices'], {})
+        self.assertEqual(delta(before, snapshot(90, 4, 1))['apps'], [])
+        self.assertEqual(delta(before, snapshot(90, 20, 2))['apps'], [])
+        data = delta(before, snapshot(100, 20, 1))
+        self.assertEqual([x['pid'] for x in data['apps']], [9, 8])
+        self.assertEqual(delta(({}, {}), ({}, {})), dict(devices={}, apps=[], covered=0))
+
+    def test_user_group_is_labelled_even_when_device_stats_are_delayed(self):
+        frame = dict(covered=3, total=4,
+                     devices={'nvme0n1': dict(read_bytes=0, write_bytes=0, busy_ms=0)},
+                     apps=[dict(device='nvme0n1', name='main', pid=1, members=3, read_bytes=4096,
+                                write_bytes=0, peers=[dict(name='helper', pid=2)])])
+        with patch('sys.stdout', new_callable=io.StringIO) as out:
+            self.watch['print_devices'](frame, 'sda')
+            self.assertIn('nvme0n1', out.getvalue())
+            self.assertIn('Группа из 3 · main (1), helper (2)', out.getvalue())
+            self.assertIn('4.0 КиБ', out.getvalue())
 
 
 class Install(unittest.TestCase):

@@ -2,6 +2,7 @@
 """Lightweight Hyprland stall recorder. All sample history stays in RAM until a trigger."""
 import datetime as dt
 import collections, json, os, re, signal, socket, subprocess, sys, tempfile, time
+import select, struct, threading
 from pathlib import Path
 
 STATE = Path.home()/'.local/state/freeze-watch'
@@ -11,14 +12,17 @@ PAGE = os.sysconf('SC_PAGE_SIZE')
 MIB = 1024**2
 KEEP = 24
 COOLDOWN = 120
-HISTORY = 20
+HISTORY = 60
+REPORT_LIMIT = 256*1024
+COMMIT_MS = 500
+FRAME_MS = 250
 IO_KEYS = ('read_bytes', 'write_bytes', 'cancelled_write_bytes')
 CGROUPS = {'user':Path('/sys/fs/cgroup/user.slice')/f'user-{os.getuid()}.slice',
            'system':Path('/sys/fs/cgroup/system.slice')}
 MANUAL = False
 LABELS = {'manual':'ручная отметка', 'ipc':'долгий ответ Hyprland', 'timeout':'тайм-аут Hyprland',
           'scheduling':'пауза в работе службы', 'memory':'ожидание памяти', 'io':'ожидание ввода-вывода',
-          'cpu':'очередь процессора'}
+          'cpu':'очередь процессора', 'btrfs':'долгий коммит Btrfs', 'frames':'задержка показа кадра'}
 def read(p):
     with open(p, errors='replace') as f: return f.read().strip()
 def number(p,default=0):
@@ -52,6 +56,209 @@ def probe(p):
     except TimeoutError: return 'timeout'
     except OSError: return None
 
+# Minimal Wayland client. Only the probe's surface can request presentation
+# feedback. No input devices, screenshot protocols or window metadata.
+FRAME_PERIOD=.25
+def wl_text(text):
+    raw=text.encode()+b'\0'
+    return struct.pack('=I',len(raw))+raw+b'\0'*(-len(raw)%4)
+
+def wl_args(*args):
+    return b''.join(wl_text(a) if isinstance(a,str) else struct.pack('=I',a & 0xffffffff) for a in args)
+
+class FrameProbe:
+    def __init__(self):
+        self.events=collections.deque(maxlen=256)
+        self.state='starting'
+
+    def send(self,obj,op,*args,fd=None):
+        data=wl_args(*args)
+        msg=struct.pack('=II',obj,((8+len(data))<<16)|op)+data
+        if fd is None: self.sock.sendall(msg)
+        elif self.sock.sendmsg([msg],[(socket.SOL_SOCKET,socket.SCM_RIGHTS,struct.pack('=i',fd))])!=len(msg):
+            raise OSError('short send')
+
+    def packet(self):
+        while True:
+            if len(self.data)>=8:
+                obj,header=struct.unpack_from('=II',self.data)
+                n=header>>16
+                if n<8 or n%4: raise ValueError('invalid Wayland size')
+                if len(self.data)>=n:
+                    arg,self.data=self.data[8:n],self.data[n:]
+                    if obj==1 and not header & 65535: raise ValueError('Wayland error')
+                    return obj,header & 65535,arg
+            data=self.sock.recv(16384)
+            if not data: raise OSError('Wayland disconnected')
+            self.data+=data
+
+    def new(self):
+        if self.free: return self.free.pop()
+        self.next_id+=1
+        return self.next_id
+
+    def bind(self,iface,version=1,idx=0):
+        name,v=self.globals[iface][idx]
+        obj=self.new()
+        self.send(2,0,name,iface,min(v,version),obj)
+        return obj
+
+    def setup(self):
+        self.data=b''
+        self.free=[]
+        self.next_id=3
+        self.globals=collections.defaultdict(list)
+        self.send(1,1,2)   # wl_display.get_registry
+        self.send(1,0,3)   # sync
+        while True:
+            obj,op,arg=self.packet()
+            if obj==3: break
+            if obj==2 and op==0:
+                name,n=struct.unpack_from('=II',arg)
+                iface=arg[8:8+n-1].decode()
+                self.globals[iface].append((name,struct.unpack_from('=I',arg,len(arg)-4)[0]))
+        if not self.globals['wl_output']: raise OSError('no output')
+        compositor=self.bind('wl_compositor')
+        shm=self.bind('wl_shm')
+        shell=self.bind('zwlr_layer_shell_v1')
+        self.pres=self.bind('wp_presentation')
+        power=self.bind('zwlr_output_power_manager_v1') if self.globals['zwlr_output_power_manager_v1'] else None
+        pool=self.new()
+        fd=os.memfd_create('freeze-watch',os.MFD_CLOEXEC)
+        try:
+            os.ftruncate(fd,16)  # transparent ARGB8888 2x2 buffer, never modified
+            self.send(shm,0,pool,16,fd=fd)
+        finally: os.close(fd)
+        empty=self.new()
+        self.send(compositor,1,empty)  # empty input region
+        self.outputs={}
+        self.layers={}
+        self.powers={}
+        self.pending={}
+        self.clock=None
+        for i in range(min(8,len(self.globals['wl_output']))):
+            output=self.bind('wl_output',4,i)
+            if power:
+                watch=self.new()
+                self.send(power,0,watch,output)
+            buffer=self.new()
+            self.send(pool,0,buffer,0,2,2,8,0)
+            surface=self.new()
+            self.send(compositor,0,surface)
+            layer=self.new()
+            state=dict(name=f'output-{i+1}',surface=surface,buf=buffer,on=True,ready=False,pending=False,last=None)
+            self.outputs[output]=self.layers[layer]=state
+            if power: self.powers[watch]=state
+            self.send(surface,5,empty)
+            self.send(shell,0,layer,surface,output,3,'freeze-watch')
+            self.send(layer,0,2,2)
+            self.send(layer,1,5)  # top left
+            self.send(layer,2,-1) # reserve no space, ignore exclusive zones
+            self.send(surface,6)
+        self.state='waiting'
+
+    def submit(self):
+        # A lost callback must not disable one monitor for the whole session.
+        # Reconnect without manufacturing a latency from a missing timestamp.
+        if any(st['on'] and time.monotonic_ns()-sent>30_000_000_000
+               for st,sent,_ in self.pending.values()):
+            raise OSError('presentation feedback expired')
+        for st in self.outputs.values():
+            if not st['ready'] or not st['on'] or st['pending']: continue
+            sid=st['surface']
+            fid=self.new()
+            self.send(sid,1,st['buf'],0,0)
+            self.send(sid,2,0,0,2,2)
+            self.send(self.pres,1,sid,fid)
+            st['pending']=True
+            offset=time.clock_gettime(time.CLOCK_BOOTTIME)-time.monotonic()
+            self.pending[fid]=(st,time.monotonic_ns(),offset)
+            self.send(sid,6)
+
+    def dispatch(self,obj,op,arg):
+        val=struct.unpack_from('=I',arg)[0] if arg else 0
+        if obj==1 and op==1:
+            self.free.append(val)
+        elif obj==2 and (op==1 and val in {x[0] for x in self.globals['wl_output']} or
+                         op==0 and arg[8:18]==b'wl_output\0'):
+            raise OSError('outputs changed')
+        elif obj==self.pres and op==0:
+            if val!=time.CLOCK_MONOTONIC: raise ValueError('unsupported clock')
+            self.clock=val
+        elif obj in self.outputs and op==4:
+            name=arg[4:4+val-1].decode(errors='replace')
+            if re.fullmatch('[a-zA-Z0-9._-]{1,32}',name): self.outputs[obj]['name']=name
+        elif obj in self.layers:
+            if op!=0: raise OSError('layer closed')
+            self.send(obj,6,val) # ack_configure
+            self.layers[obj]['ready']=True
+        elif obj in self.powers:
+            st=self.powers[obj]
+            st.update(on=bool(val) if op==0 else True,last=None)
+            if st['pending']: st['ignore']=True
+        elif obj in self.pending and op==0:
+            # sync_output must match the assigned monitor.
+            st=self.pending[obj][0]
+            if self.outputs.get(val) is not st: st['ignore']=True
+        elif obj in self.pending and op in (1,2):
+            st,sent,offset=self.pending.pop(obj)
+            st['pending']=False
+            if st.pop('ignore',False) or not st['on'] or op==2:
+                st['last']=None
+                return
+            hi,lo,ns,_,_,_,flags=struct.unpack('=7I',arg)
+            shown=((hi<<32)|lo)*10**9+ns
+            now_ns=time.monotonic_ns()
+            if (abs(time.clock_gettime(time.CLOCK_BOOTTIME)-now_ns/1e9-offset)>.5 or
+                    shown<sent or shown>now_ns+50_000_000):
+                st['last']=None
+                return
+            delay=(shown-sent)/1e6
+            gap=(shown-st['last'])/1e6 if st['last'] else None
+            st['last']=shown
+            self.state='active'
+            self.events.append((st['name'],delay,gap,flags))
+
+    def session(self):
+        path=os.path.join(os.environ['XDG_RUNTIME_DIR'],os.environ['WAYLAND_DISPLAY'])
+        with socket.socket(socket.AF_UNIX) as self.sock:
+            self.sock.settimeout(2)
+            self.sock.connect(path)
+            self.setup()
+            tick=time.monotonic()
+            while True:
+                if time.monotonic()>=tick:
+                    if self.clock is not None: self.submit()
+                    tick=time.monotonic()+FRAME_PERIOD
+                if self.data or select.select([self.sock],[],[],max(0,tick-time.monotonic()))[0]:
+                    self.dispatch(*self.packet())
+
+    def run(self):
+        while True:
+            try: self.session()
+            except (OSError,ValueError,KeyError,IndexError,struct.error):
+                self.state='unavailable'
+                time.sleep(10)
+
+    def collect(self):
+        results={}
+        while self.events:
+            name,lat,gap,flags=self.events.popleft()
+            row=results.setdefault(name,dict(count=0,latency_ms=0,hw_count=0))
+            row['count']+=1
+            row['hw_count']+=int(bool(flags&4))
+            row['latency_ms']=max(row['latency_ms'],round(lat,2))
+            if gap is not None: row['gap_ms']=max(row.get('gap_ms',0),round(gap,2))
+        return results
+
+def start_frames():
+    probe=FrameProbe()
+    if os.environ.get('FREEZE_WATCH_FRAMES')=='0':
+        probe.state='disabled'
+        return probe
+    threading.Thread(target=probe.run,daemon=True,name='presentation').start()
+    return probe
+
 def hardware():
     gpu=max(Path('/sys/class/drm').glob('card[0-9]*/device'),key=lambda p:number(p/'mem_info_vram_total'),default=None)
     mount=next((x for x in read('/proc/self/mounts').splitlines() if x.split()[1]=='/'),'')
@@ -77,10 +284,13 @@ def sample(hw, pid):
     if gpu:
         out.update(vram=number(gpu/'mem_info_vram_used')//MIB,gtt=number(gpu/'mem_info_gtt_used')//MIB,
                    gpu=number(gpu/'gpu_busy_percent',-1))
-    try:
-        if fs:
+    if fs:
+        try:
             c=dict(x.split() for x in read(fs).splitlines())
-            out.update(commits=int(c['commits']),last_ms=int(c['last_commit_ms']))
+            out.update(commits=int(c['commits']),last_ms=int(c['last_commit_ms']),
+                       current_ms=int(c.get('cur_commit_ms',0)),peak_ms=int(c.get('max_commit_ms',0)))
+        except (OSError,ValueError,KeyError): pass
+    try:
         s=list(map(int,read(disk).split()))
         out.update(busy=s[9],rd=s[2],wr=s[6])
     except (OSError,ValueError,IndexError,KeyError): pass
@@ -100,7 +310,12 @@ def delta(a,b,lat):
                swap_in=round(inc('pswpin')*PAGE/MIB,1),swap_out=round(inc('pswpout')*PAGE/MIB,1))
     if 'rd' in a and 'rd' in b:
         row.update(disk_busy_ms=inc('busy'),disk_read=round(inc('rd')/2048,1),disk_write=round(inc('wr')/2048,1))
-    if inc('commits'): row['commit_ms']=b['last_ms']
+    if b.get('current_ms'): row['commit_running_ms']=b['current_ms']
+    if inc('commits'):
+        row.update(commit_count=inc('commits'),commit_ms=b['last_ms'])
+        # A previous record since mount cannot identify a new stall. Use only a
+        # fresh peak, e.g. if several transactions finished in the same interval.
+        if inc('peak_ms'): row['commit_peak_ms']=b['peak_ms']
     for k in ('memory','io','cpu'): row[k+'_psi_ms']=round(inc(k)/1000,1)
     return row
 
@@ -109,9 +324,17 @@ def triggers(r):
     if r['hypr_ms']=='timeout': reasons.append('timeout')
     elif (r['hypr_ms'] or 0)>=250: reasons.append('ipc')
     if r['interval_ms']>=1750: reasons.append('scheduling')
+    if max(r.get('commit_ms',0),r.get('commit_peak_ms',0))>=COMMIT_MS: reasons.append('btrfs')
+    if any(v['latency_ms']>=FRAME_MS for v in r.get('frames',{}).values()): reasons.append('frames')
     for k,threshold in (('memory',150),('io',250),('cpu',650)):
         if r[k+'_psi_ms']>=threshold: reasons.append(k)
     return reasons
+
+def categories(reasons):
+    # Background pressure must not suppress a later presentation or Btrfs event.
+    return {reason if reason in ('frames','btrfs') else
+            'desktop' if reason in ('timeout','ipc','scheduling') else 'pressure'
+            for reason in reasons if reason!='manual'}
 
 def parse_stat(stat):
     head,tail=stat.rsplit(')',1)
@@ -205,6 +428,97 @@ def io_report(device,frames):
     return dict(device=device.name,history=history,top=top,intervals=len(recent),
                 window_ms=sum(frame['interval_ms'] for frame in recent))
 
+DEV_BLOCK = Path('/sys/class/block')
+DEV_PROC = Path('/proc')
+DEV_CGROUP = Path('/sys/fs/cgroup')
+
+def device_snapshot(procs):
+    # The disk identity includes the hotplug generation. A partition or virtual
+    # device would double-count the underlying disk or include in-memory I/O.
+    disks={}
+    try: paths=sorted(DEV_BLOCK.iterdir())
+    except OSError: paths=[]
+    for p in paths:
+        if len(disks)>=16: break
+        if not re.fullmatch(r'(?:[hsv]d[a-z]+|xvd[a-z]+|nvme\d+n\d+|mmcblk\d+)',p.name): continue
+        try:
+            if (p/'partition').exists(): continue
+            dev=read(p/'dev')
+            if not re.fullmatch(r'\d+:\d+',dev): continue
+            s=read(p/'stat').split()
+            # diskstats always counts 512-byte sectors.
+            identity=(p.name,number(p/'diskseq',p.stat().st_ino))
+            disks[dev]=(identity,int(s[2])*512,int(s[6])*512,int(s[9]))
+        except (OSError,ValueError,IndexError): pass
+    if not disks: return {},{}
+    leaves={}
+    for key in procs:
+        pid,ticks=key
+        root=DEV_PROC/str(pid)
+        try:
+            line=next(x for x in read(root/'cgroup').splitlines() if x.startswith('0::/'))
+            path=line[4:]
+            if not path or path.startswith('/') or '..' in path.split('/'): continue
+            # Verify PID generation after the membership lookup.
+            if int(read(root/'stat').rsplit(')',1)[1].split()[19])!=ticks: continue
+            leaves.setdefault(path,[]).append(key)
+        except (OSError,StopIteration,ValueError,IndexError): pass
+    groups={}
+    for path,keys in leaves.items():
+        group=DEV_CGROUP/path
+        try:
+            # Hierarchical io.stat includes descendants. Only sample leaves.
+            if 'nr_descendants 0' not in read(group/'cgroup.stat').splitlines(): continue
+            inode=group.stat().st_ino
+            members=set(map(int,read(group/'cgroup.procs').split()))
+            observed={key:procs[key] for key in keys if key[0] in members}
+            if not observed: continue
+            counters={}
+            for line in read(group/'io.stat').splitlines():
+                parts=line.split()
+                if not parts or parts[0] not in disks: continue
+                totals=dict(item.split('=',1) for item in parts[1:])
+                counters[parts[0]]=int(totals['rbytes']),int(totals['wbytes'])
+            if counters and group.stat().st_ino==inode:
+                groups[inode]=(members,observed,counters)
+        except (OSError,ValueError,KeyError): pass
+    return disks,groups
+
+def device_delta(previous,current):
+    before,old=previous
+    disks,groups=current
+    devices={}
+    apps=[]
+    covered=sum(len(observed) for _,observed,_ in groups.values())
+    for dev,((name,seq),r,w,busy) in disks.items():
+        prior=before.get(dev)
+        if not prior or prior[0]!=(name,seq): continue
+        dr,dw,ms=r-prior[1],w-prior[2],busy-prior[3]
+        if min(dr,dw,ms)<0: continue
+        devices[name]=dict(read_bytes=dr,write_bytes=dw,busy_ms=ms)
+        candidates=[]
+        for inode,(members,observed,counters) in groups.items():
+            if inode not in old or dev not in counters: continue
+            earlier,known,baseline=old[inode]
+            if dev not in baseline: continue
+            shared=observed.keys() & known.keys()
+            if not shared: continue
+            rd,wr=(n-m for n,m in zip(counters[dev],baseline[dev]))
+            if min(rd,wr)<0 or not (rd or wr): continue
+            # This process is a stable label, never an attribution of group I/O.
+            key=min(shared,key=lambda k:(k[1],k[0]))
+            def activity(k):
+                # Across all devices, for selecting examples only.
+                return sum(max(0,observed[k][i]-known[k][i]) for i in (1,2))
+            others=sorted(shared-{key},key=lambda k:(-activity(k),k[1],k[0]))
+            peers=[dict(name=observed[k][0],pid=k[0]) for k in others[:2]]
+            candidates.append(dict(device=name,name=observed[key][0],pid=key[0],peers=peers,
+                                   members=len(members|earlier),read_bytes=rd,write_bytes=wr))
+        for metric in ('read_bytes','write_bytes'):
+            for row in leaders(candidates,metric,2):
+                if row not in apps: apps.append(row)
+    return dict(devices=devices,apps=apps[:12],covered=covered)
+
 def proc_table():
     out={}
     for pid in os.listdir('/proc'):
@@ -268,9 +582,9 @@ KERNEL={'discard':r'\(DISCARD\)','disk_error':r'I/O error|critical target error|
         'stall':r'blocked for more than|soft lockup|hard LOCKUP|rcu.*stall'}
 def kernel():
     try:
-        p=subprocess.run(['/usr/bin/journalctl','--no-pager','-q','-k','-b','--since=-45s','-n','80','-o','json',
+        p=subprocess.run(['/usr/bin/journalctl','--no-pager','-q','-k','-b','--since=-60s','-n','80','-o','json',
               '--output-fields=MESSAGE'],
-              stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=3,text=True,errors='replace')
+              stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=.7,text=True,errors='replace')
         if p.returncode:return None
         out=[]
         for line in p.stdout.splitlines():
@@ -288,10 +602,16 @@ def save(event):
     def encode(): return json.dumps(event,ensure_ascii=False,separators=(',',':'))
     body=encode()
     history=event.get('disk_io',{}).get('history',[])
-    while len(body.encode())>64*1024 and len(history)>1:
-        history.pop(0)
+    # Preserve the complete timeline and final interval even on busy hosts.
+    for level in (1,2,3):
+        if len(body.encode())<=REPORT_LIMIT or not history: break
+        event['disk_io']['detail_reduced']=level
+        for frame in history[:-1]:
+            frame['apps']=frame.get('apps',[])[:max(0,4-2*level)]
+            frame['rows']=frame['rows'][:max(0,6-2*level)]
+            if level==3: frame.pop('devices',None)
         body=encode()
-    if len(body.encode())>64*1024: raise ValueError('report exceeds size limit')
+    if len(body.encode())>REPORT_LIMIT: raise ValueError('report exceeds size limit')
     STATE.mkdir(mode=0o700,parents=True,exist_ok=True)
     name=STATE/('event-'+dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')+'.json')
     with tempfile.NamedTemporaryFile(mode='w',dir=STATE,delete=False) as f:
@@ -312,35 +632,45 @@ def watch():
     p,pid=live_socket()
     hw=hardware()
     device=hw[2].parent
+    presentation=start_frames()
     prev=sample(hw,pid)
     io_prev=io_snapshot(device)
+    dev_prev=device_snapshot(io_prev[0])
     table=proc_table()
-    last={'pressure':-1e9,'desktop':-1e9}
+    last={}
     while True:
         time.sleep(max(.05,prev['t']+1-time.monotonic()))
         if not p:p,pid=live_socket()
         latency=probe(p)
         if latency is None:p,pid=None,0
         curr=sample(hw,pid)
+        frames=presentation.collect()
         io_curr=io_snapshot(device)
+        dev_curr=device_snapshot(io_curr[0])
         # CLOCK_MONOTONIC excludes sleep, CLOCK_BOOTTIME includes it.
         if (curr['boot']-prev['boot'])-(curr['t']-prev['t'])>.5:
             prev=curr
             io_prev=io_curr
+            dev_prev=dev_curr
             buf.clear()
             io_buf.clear()
             table=proc_table()
             continue
         row=delta(prev,curr,latency)
+        row['frames']=frames
+        if not frames:
+            row['frame_state']=presentation.state if presentation.state in ('unavailable','disabled') else 'no_feedback'
         frame=io_delta(io_prev,io_curr,prev['boot'])
+        frame.update(device_delta(dev_prev,dev_curr))
+        dev_prev=dev_curr
         frame.update(ts=row['ts'],interval_ms=row['interval_ms'])
         io_buf.append(frame)
         io_prev=io_curr
         prev=curr
         buf.append(row)
         why=triggers(row)
-        category='desktop' if set(why).intersection(('timeout','ipc','scheduling')) else 'pressure'
-        if MANUAL or (why and curr['t']-last[category]>=COOLDOWN):
+        due={c for c in categories(why) if curr['t']-last.get(c,-1e9)>=COOLDOWN}
+        if MANUAL or due:
             if MANUAL:why=['manual']+why
             MANUAL=False
             recent=proc_table()
@@ -348,10 +678,8 @@ def watch():
                    'processes':processes(table,recent),'kernel':kernel(),
                    'disk_io':io_report(device,io_buf)}
             save(event)
-            if why!=['manual']:last[category]=curr['t']
+            for category in due: last[category]=curr['t']
             table=recent
-            prev=sample(hw,pid)
-            io_prev=io_snapshot(device)
         elif curr['t']-table[0]>=6:
             table=proc_table()
 
@@ -371,22 +699,67 @@ def print_leaders(rows,limit):
             parts.append(item)
         print('  '+label,'·',', '.join(parts) or '—')
 
+def btrfs_text(row):
+    parts=[]
+    if 'commit_ms' in row: parts.append(f"коммит Btrfs {row['commit_ms']} мс")
+    if row.get('commit_peak_ms',0)>row.get('commit_ms',0):
+        parts.append(f"новый максимум {row['commit_peak_ms']} мс")
+    if 'commit_running_ms' in row: parts.append(f"коммит идёт {row['commit_running_ms']} мс")
+    return ' · '.join(parts)
+
+def frame_text(row):
+    if not row.get('frames'):
+        if row.get('frame_state')=='disabled': return 'датчик выключен'
+        return 'датчик недоступен' if row.get('frame_state')=='unavailable' else 'нет подтверждений'
+    return ' · '.join(f"{name} {v['latency_ms']} мс ({v['count']})" for name,v in row['frames'].items())
+
+def print_frames(samples,timeline=False):
+    if 'frames' not in samples[-1]:
+        if timeline: print('В этой записи ещё нет данных о показе кадров.')
+        return
+    print('Показ проб Wayland · максимальная задержка в мс (число подтверждений)')
+    if timeline:
+        for r in samples:
+            print(r['ts'][11:23],'·',frame_text(r),'· IPC',r['hypr_ms'],'мс · ожидание I/O',
+                  r['io_psi_ms'],'мс',btrfs_text(r))
+    else:
+        print('  Последний замер ·',frame_text(samples[-1]))
+        for name in sorted({k for r in samples for k in r['frames']}):
+            series=[r['frames'][name] for r in samples if name in r['frames']]
+            print('  '+name,'· максимум за историю',max(v['latency_ms'] for v in series),
+                  'мс · подтверждений',sum(v['count'] for v in series))
+
+def print_devices(frame,root):
+    print('  Привязка по cgroup · доступно PID',f"{frame['covered']}/{frame['total']}")
+    for dev,data in frame.get('devices',{}).items():
+        apps=[a for a in frame.get('apps',[]) if a['device']==dev]
+        if dev!=root and not apps and not any(data.values()): continue
+        print('  '+dev+(' (система)' if dev==root else ''),'· чтение',volume(data['read_bytes']),
+              '· запись',volume(data['write_bytes']),'· занят',data['busy_ms'],'мс')
+        for app in apps:
+            names=', '.join(f"{p['name']} ({p['pid']})" for p in [app]+app['peers'])
+            print('    Группа из',app['members'],'·',names,'· чтение',volume(app['read_bytes']),
+                  '· запись',volume(app['write_bytes']))
+
 def print_io(event,timeline=False):
     io=event.get('disk_io')
     if not io:
         print('В этой записи ещё нет счётчиков по процессам.')
         return
     print('Процессы пользователя · все диски · объём за интервал')
+    if io.get('detail_reduced'): print('Детализация ранних замеров сокращена из-за размера отчёта.')
     history=io['history']
     frames=history if timeline else history[-1:]
     for frame,row in zip(frames,event['samples'][-len(frames):]):
         print(frame['ts'][11:23],'·',frame['interval_ms'],'мс · доступно PID',
               f"{frame['readable']}/{frame['total']}",'· ожидание I/O',row['io_psi_ms'],'мс')
         print_leaders(frame['rows'],5 if frame is history[-1] else 3)
-        if 'disk_read' in row:
-            commit=f" · последний коммит Btrfs {row['commit_ms']} мс" if 'commit_ms' in row else ''
+        if timeline and 'frames' in row: print('  Показ ·',frame_text(row))
+        if btrfs_text(row): print('  '+btrfs_text(row))
+        if 'covered' in frame: print_devices(frame,io['device'])
+        if 'disk_read' in row and io['device'] not in frame.get('devices',{}):
             print('  '+io['device'],'· чтение',row['disk_read'],'МиБ · запись',row['disk_write'],
-                  'МиБ · занят',row['disk_busy_ms'],'мс'+commit)
+                  'МиБ · занят',row['disk_busy_ms'],'мс')
         for key,label in [('user','Пользователь'),('system','Системные службы')]:
             group=frame['groups'].get(key)
             if group:
@@ -411,21 +784,23 @@ def cli(cmd):
         print('Hyprland, PID',pid,'· ответ, мс',probe(p))
         print('Записей',len(reports()),'из',KEEP,'·',STATE)
         return subprocess.call(['/usr/bin/systemctl','--user','is-active',UNIT])
-    if cmd in ('last','list','io'):
+    if cmd in ('last','list','io','frames'):
         files=reports()
         if not files:print('Записей пока нет.');return
         for f in files if cmd=='list' else files[:1]:
             e=json.loads(f.read_text())
             print(e['time'],'·',', '.join(LABELS[s] for s in e['reason']))
             if cmd=='list':continue
-            if cmd=='io':
-                print_io(e,timeline=True)
+            if cmd in ('io','frames'):
+                if cmd=='frames': print_frames(e['samples'],timeline=True)
+                else: print_io(e,timeline=True)
                 print(f)
                 return
             row=e['samples'][-1]
             print('Hyprland, мс',row['hypr_ms'],'· CPU, %',row['cpu_pct'],'· GPU, %',row.get('gpu'))
             print('МиБ · доступно ОЗУ',row['avail'],'· занято VRAM',row.get('vram'),'· подкачка',row['swap'])
             print('Ожидание, мс · память',row['memory_psi_ms'],'· ввод-вывод',row['io_psi_ms'])
+            print_frames(e['samples'])
             print_io(e)
             for metric,label in [('cpu_pct','CPU, %'),('rss','ОЗУ, МиБ'),('vram','VRAM по клиентам, МиБ'),('faults','Страницы с подгрузкой')]:
                 top=sorted(e['processes']['top'],key=lambda x:-x[metric])[:4]
@@ -433,7 +808,7 @@ def cli(cmd):
             print('События ядра',e['kernel'] if e['kernel'] is not None else 'нет доступа')
             print(f)
         return
-    raise SystemExit('freeze-watch [status | list | last | io | mark]')
+    raise SystemExit('freeze-watch [status | list | last | io | frames | mark]')
 
 if __name__=='__main__':
     os.umask(0o077)
