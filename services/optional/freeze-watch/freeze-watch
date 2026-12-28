@@ -11,6 +11,10 @@ PAGE = os.sysconf('SC_PAGE_SIZE')
 MIB = 1024**2
 KEEP = 24
 COOLDOWN = 120
+HISTORY = 20
+IO_KEYS = ('read_bytes', 'write_bytes', 'cancelled_write_bytes')
+CGROUPS = {'user':Path('/sys/fs/cgroup/user.slice')/f'user-{os.getuid()}.slice',
+           'system':Path('/sys/fs/cgroup/system.slice')}
 MANUAL = False
 LABELS = {'manual':'ручная отметка', 'ipc':'долгий ответ Hyprland', 'timeout':'тайм-аут Hyprland',
           'scheduling':'пауза в работе службы', 'memory':'ожидание памяти', 'io':'ожидание ввода-вывода',
@@ -93,8 +97,9 @@ def delta(a,b,lat):
                cpu_pct=round(100*(1-inc('idle')/max(1,inc('total'))),1),
                iowait_pct=round(100*inc('iowait')/max(1,inc('total')),1),
                faults=inc('pgmajfault'),hypr_faults=inc('h_faults'),
-               swap_in=round(inc('pswpin')*PAGE/MIB,1),swap_out=round(inc('pswpout')*PAGE/MIB,1),
-               disk_busy_ms=inc('busy'),disk_read=round(inc('rd')/2048,1),disk_write=round(inc('wr')/2048,1))
+               swap_in=round(inc('pswpin')*PAGE/MIB,1),swap_out=round(inc('pswpout')*PAGE/MIB,1))
+    if 'rd' in a and 'rd' in b:
+        row.update(disk_busy_ms=inc('busy'),disk_read=round(inc('rd')/2048,1),disk_write=round(inc('wr')/2048,1))
     if inc('commits'): row['commit_ms']=b['last_ms']
     for k in ('memory','io','cpu'): row[k+'_psi_ms']=round(inc(k)/1000,1)
     return row
@@ -108,15 +113,105 @@ def triggers(r):
         if r[k+'_psi_ms']>=threshold: reasons.append(k)
     return reasons
 
+def parse_stat(stat):
+    head,tail=stat.rsplit(')',1)
+    name=re.sub(r'[^\w .+:-]','_',head.split('(',1)[1])[:24]
+    return name,tail.split()
+
+def io_groups(device):
+    # io.stat includes other disks and zram. Match only the root disk's major:minor.
+    groups={}
+    try: dev=read(device/'dev')
+    except OSError: return groups
+    for label,group in CGROUPS.items():
+        try:
+            for line in read(group/'io.stat').splitlines():
+                fields=line.split()
+                if fields and fields[0]==dev:
+                    c=dict(item.split('=',1) for item in fields[1:])
+                    groups[label]=(int(c['rbytes']),int(c['wbytes']))
+                    break
+        except (OSError,ValueError,KeyError): pass
+    return groups
+
+def io_snapshot(device):
+    procs={}
+    total=0
+    uid=os.getuid()
+    with os.scandir('/proc') as entries:
+        for entry in entries:
+            if not entry.name.isdigit(): continue
+            try:
+                if entry.stat().st_uid!=uid: continue
+                total+=1
+                # Pin the proc directory so a reused PID cannot mix stat and io.
+                directory=os.open(entry.path,os.O_DIRECTORY|os.O_RDONLY)
+                try:
+                    def relative(path,flags):
+                        return os.open(path,flags,dir_fd=directory)
+                    with open('stat',opener=relative,errors='replace') as f:
+                        name,fields=parse_stat(f.read())
+                    with open('io',opener=relative) as f:
+                        c=dict(line.split(':',1) for line in f)
+                finally:
+                    os.close(directory)
+                procs[int(entry.name),int(fields[19])]=(name,*(int(c[k]) for k in IO_KEYS))
+            except (OSError,ValueError,KeyError,IndexError): pass
+    return procs,total,io_groups(device)
+
+def io_delta(previous,current,boot):
+    old,_,old_groups=previous
+    procs,total,groups=current
+    rows=[]
+    for key,(name,*counts) in procs.items():
+        pid,start=key
+        if key in old: base=old[key][1:]
+        elif start>boot*HZ: base=(0,0,0)
+        else: continue  # First accessible sample of an existing task.
+        diff=[v-b for v,b in zip(counts,base)]
+        if min(diff)>=0 and any(diff):
+            rows.append(dict(zip(IO_KEYS,diff),pid=pid,start_ticks=start,name=name))
+    changes={}
+    for label,(r,w) in groups.items():
+        if label not in old_groups: continue
+        r0,w0=old_groups[label]
+        if r>=r0 and w>=w0: changes[label]=dict(read_bytes=r-r0,write_bytes=w-w0)
+    return dict(rows=rows,readable=len(procs),total=total,groups=changes)
+
+def leaders(rows,metric,limit):
+    return sorted((r for r in rows if r[metric]),key=lambda r:-r[metric])[:limit]
+
+def io_top(rows,limit):
+    totals={}
+    for row in rows:
+        key=row['pid'],row['start_ticks']
+        if key not in totals:
+            totals[key]=row.copy()
+        else:
+            for k in IO_KEYS: totals[key][k]+=row[k]
+            totals[key]['name']=row['name']
+    top={}
+    for k in ('read_bytes','write_bytes'):
+        for r in leaders(totals.values(),k,limit):
+            top[r['pid'],r['start_ticks']]=r
+    return list(top.values())
+
+def io_report(device,frames):
+    # Rank the whole window before trimming individual seconds to the leaders.
+    recent=list(frames)[-5:]
+    top=io_top((r for frame in recent for r in frame['rows']),5)
+    history=[dict(frame,rows=io_top(frame['rows'],5 if frame is frames[-1] else 3))
+             for frame in frames]
+    return dict(device=device.name,history=history,top=top,intervals=len(recent),
+                window_ms=sum(frame['interval_ms'] for frame in recent))
+
 def proc_table():
     out={}
     for pid in os.listdir('/proc'):
         if not pid.isdigit():continue
         try:
             stat=read('/proc/'+pid+'/stat')
-            head,tail=stat.rsplit(')',1)
-            fields=tail.split()
-            name=re.sub(r'[^\w .+:-]','_',head.split('(',1)[1])[:24]
+            name,fields=parse_stat(stat)
             out[(int(pid),fields[19])]=(name,int(fields[11])+int(fields[12]),int(fields[9]),int(fields[21])*PAGE//MIB,fields[0])
         except (ValueError,OSError,IndexError): pass
     return time.monotonic(),out
@@ -190,7 +285,12 @@ def kernel():
 def reports():
     return sorted(STATE.glob('event-*.json'),reverse=True)
 def save(event):
-    body=json.dumps(event,ensure_ascii=False,indent=1)
+    def encode(): return json.dumps(event,ensure_ascii=False,separators=(',',':'))
+    body=encode()
+    history=event.get('disk_io',{}).get('history',[])
+    while len(body.encode())>64*1024 and len(history)>1:
+        history.pop(0)
+        body=encode()
     if len(body.encode())>64*1024: raise ValueError('report exceeds size limit')
     STATE.mkdir(mode=0o700,parents=True,exist_ok=True)
     name=STATE/('event-'+dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')+'.json')
@@ -207,10 +307,13 @@ def ask_mark(*args):
 def watch():
     global MANUAL
     signal.signal(signal.SIGUSR1,ask_mark)
-    buf=collections.deque(maxlen=20)
+    buf=collections.deque(maxlen=HISTORY)
+    io_buf=collections.deque(maxlen=HISTORY)
     p,pid=live_socket()
     hw=hardware()
+    device=hw[2].parent
     prev=sample(hw,pid)
+    io_prev=io_snapshot(device)
     table=proc_table()
     last={'pressure':-1e9,'desktop':-1e9}
     while True:
@@ -219,13 +322,20 @@ def watch():
         latency=probe(p)
         if latency is None:p,pid=None,0
         curr=sample(hw,pid)
+        io_curr=io_snapshot(device)
         # CLOCK_MONOTONIC excludes sleep, CLOCK_BOOTTIME includes it.
         if (curr['boot']-prev['boot'])-(curr['t']-prev['t'])>.5:
             prev=curr
+            io_prev=io_curr
             buf.clear()
+            io_buf.clear()
             table=proc_table()
             continue
         row=delta(prev,curr,latency)
+        frame=io_delta(io_prev,io_curr,prev['boot'])
+        frame.update(ts=row['ts'],interval_ms=row['interval_ms'])
+        io_buf.append(frame)
+        io_prev=io_curr
         prev=curr
         buf.append(row)
         why=triggers(row)
@@ -235,13 +345,56 @@ def watch():
             MANUAL=False
             recent=proc_table()
             event={'time':row['ts'],'reason':why,'samples':list(buf),
-                   'processes':processes(table,recent),'kernel':kernel()}
+                   'processes':processes(table,recent),'kernel':kernel(),
+                   'disk_io':io_report(device,io_buf)}
             save(event)
             if why!=['manual']:last[category]=curr['t']
             table=recent
             prev=sample(hw,pid)
+            io_prev=io_snapshot(device)
         elif curr['t']-table[0]>=6:
             table=proc_table()
+
+def volume(value):
+    if value>=MIB: return f'{value/MIB:.1f} МиБ'
+    if value>=1024: return f'{value/1024:.1f} КиБ'
+    return f'{value} Б'
+
+def print_leaders(rows,limit):
+    for metric,label in [('read_bytes','Чтение'),('write_bytes','Запись')]:
+        top=leaders(rows,metric,limit)
+        parts=[]
+        for r in top:
+            item=f"{r['name']} ({r['pid']}) {volume(r[metric])}"
+            if metric=='write_bytes' and r['cancelled_write_bytes']:
+                item+=f" (отменено {volume(r['cancelled_write_bytes'])})"
+            parts.append(item)
+        print('  '+label,'·',', '.join(parts) or '—')
+
+def print_io(event,timeline=False):
+    io=event.get('disk_io')
+    if not io:
+        print('В этой записи ещё нет счётчиков по процессам.')
+        return
+    print('Процессы пользователя · все диски · объём за интервал')
+    history=io['history']
+    frames=history if timeline else history[-1:]
+    for frame,row in zip(frames,event['samples'][-len(frames):]):
+        print(frame['ts'][11:23],'·',frame['interval_ms'],'мс · доступно PID',
+              f"{frame['readable']}/{frame['total']}",'· ожидание I/O',row['io_psi_ms'],'мс')
+        print_leaders(frame['rows'],5 if frame is history[-1] else 3)
+        if 'disk_read' in row:
+            commit=f" · последний коммит Btrfs {row['commit_ms']} мс" if 'commit_ms' in row else ''
+            print('  '+io['device'],'· чтение',row['disk_read'],'МиБ · запись',row['disk_write'],
+                  'МиБ · занят',row['disk_busy_ms'],'мс'+commit)
+        for key,label in [('user','Пользователь'),('system','Системные службы')]:
+            group=frame['groups'].get(key)
+            if group:
+                print('  '+label,'на',io['device'],'· чтение',volume(group['read_bytes']),
+                      '· запись',volume(group['write_bytes']))
+    if io['intervals']>1:
+        print('Процессы за последние',io['intervals'],'замеров ·',io['window_ms'],'мс · все диски')
+        print_leaders(io['top'],5)
 
 def cli(cmd):
     if cmd=='watch':return watch()
@@ -258,24 +411,29 @@ def cli(cmd):
         print('Hyprland, PID',pid,'· ответ, мс',probe(p))
         print('Записей',len(reports()),'из',KEEP,'·',STATE)
         return subprocess.call(['/usr/bin/systemctl','--user','is-active',UNIT])
-    if cmd in ('last','list'):
+    if cmd in ('last','list','io'):
         files=reports()
         if not files:print('Записей пока нет.');return
         for f in files if cmd=='list' else files[:1]:
             e=json.loads(f.read_text())
             print(e['time'],'·',', '.join(LABELS[s] for s in e['reason']))
             if cmd=='list':continue
+            if cmd=='io':
+                print_io(e,timeline=True)
+                print(f)
+                return
             row=e['samples'][-1]
             print('Hyprland, мс',row['hypr_ms'],'· CPU, %',row['cpu_pct'],'· GPU, %',row.get('gpu'))
             print('МиБ · доступно ОЗУ',row['avail'],'· занято VRAM',row.get('vram'),'· подкачка',row['swap'])
             print('Ожидание, мс · память',row['memory_psi_ms'],'· ввод-вывод',row['io_psi_ms'])
+            print_io(e)
             for metric,label in [('cpu_pct','CPU, %'),('rss','ОЗУ, МиБ'),('vram','VRAM по клиентам, МиБ'),('faults','Страницы с подгрузкой')]:
                 top=sorted(e['processes']['top'],key=lambda x:-x[metric])[:4]
                 print(label,'·',', '.join(f"{r['name']} ({r['pid']}) {r[metric]}" for r in top if r[metric]))
             print('События ядра',e['kernel'] if e['kernel'] is not None else 'нет доступа')
             print(f)
         return
-    raise SystemExit('freeze-watch [status | list | last | mark]')
+    raise SystemExit('freeze-watch [status | list | last | io | mark]')
 
 if __name__=='__main__':
     os.umask(0o077)

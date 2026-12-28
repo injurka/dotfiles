@@ -1,4 +1,5 @@
 """Offline checks for the per-user recorder. Never contact the real systemd or IPC."""
+import io
 import json
 import os
 from pathlib import Path
@@ -43,6 +44,48 @@ class Recorder(unittest.TestCase):
         with patch('subprocess.run', return_value=subprocess.CompletedProcess([], 0, stdout='')):
             self.assertEqual(self.watch['kernel'](), [])
 
+    def test_io_counts_only_changes_and_scopes_with_a_baseline(self):
+        old = {(11, 5): ('worker', 500, 300, 30), (12, 6): ('quiet', 90, 30, 0)}
+        new = {**old, (11, 5): ('worker', 560, 330, 40)}
+        previous = (old, 4, {'app.scope': (1000, 900), 'gone.scope': (200, 100)})
+        current = (new, 3, {'app.scope': (1200, 905), 'new.scope': (800, 700)})
+        result = self.watch['io_delta'](previous, current, 10)
+        self.assertEqual((result['readable'], result['total']), (2, 3))
+        self.assertEqual(result['rows'], [dict(pid=11, start_ticks=5, name='worker',
+                                                read_bytes=60, write_bytes=30, cancelled_write_bytes=10)])
+        self.assertEqual(result['groups'], {'app.scope': dict(read_bytes=200, write_bytes=5)})
+
+    def test_io_pid_reuse_and_newly_readable_processes(self):
+        boot = 10
+        start = boot * os.sysconf('SC_CLK_TCK')
+        old = {(42, 7): ('gone', 1000, 800, 60), (43, 8): ('lost', 1, 2, 3)}
+        new = {(42, start + 1): ('new', 20, 15, 2),
+               (44, start - 1): ('newly-readable', 3000, 550, 70),
+               (45, start): ('boundary', 100, 200, 0)}
+        result = self.watch['io_delta']((old, 4, {}), (new, 5, {}), boot)
+        self.assertEqual((result['readable'], result['total']), (3, 5))
+        self.assertEqual(result['rows'], [dict(pid=42, start_ticks=start + 1, name='new',
+                                                read_bytes=20, write_bytes=15, cancelled_write_bytes=2)])
+
+    def test_io_counter_reset_skips_entire_process(self):
+        previous = ({(9, 1): ('worker', 10, 10, 10)}, 1, {})
+        for counts in [(0, 40, 20), (20, 0, 20), (20, 40, 0)]:
+            with self.subTest(counts=counts):
+                current = ({(9, 1): ('worker', *counts)}, 1, {})
+                self.assertEqual(self.watch['io_delta'](previous, current, 10)['rows'], [])
+
+    def test_io_top_combines_intervals_and_keeps_both_directions(self):
+        def row(pid, start, read, write, cancelled=0):
+            return dict(pid=pid, start_ticks=start, name='worker', read_bytes=read,
+                        write_bytes=write, cancelled_write_bytes=cancelled)
+
+        rows = [row(3, 10, 60, 10, 2), row(3, 10, 70, 5, 1), row(3, 20, 2, 160, 4),
+                row(4, 10, 120, 110)]
+        self.assertCountEqual(self.watch['io_top'](rows, 1),
+                              [row(3, 10, 130, 15, 3), row(3, 20, 2, 160, 4)])
+        self.assertCountEqual(self.watch['io_top'](rows, 2),
+                              [row(3, 10, 130, 15, 3), row(3, 20, 2, 160, 4), row(4, 10, 120, 110)])
+
     def test_pressure_does_not_hide_desktop_timeout(self):
         saved = []
         clock = iter(range(12))
@@ -53,12 +96,100 @@ class Recorder(unittest.TestCase):
             return dict(ts=str(t), t=t, boot=t + 500*(t >= 9), total=t*1000, idle=t*700,
                         io=400000*t, cpu=0, memory=0, avail=1000, swap=12)
 
-        self.scope.update(live_socket=lambda: ('socket', 7), sample=sample, hardware=lambda: (),
+        self.scope.update(live_socket=lambda: ('socket', 7), sample=sample,
+                          hardware=lambda: (None, None, self.home/'sda/stat'),
+                          io_snapshot=lambda device: ({}, 0, {}),
                           proc_table=lambda: (0, {}), save=saved.append, kernel=lambda: [],
                           processes=lambda *_: {}, probe=lambda _: next(delays))
         with patch('time.sleep'), patch('signal.signal'), self.assertRaises(StopIteration):
             self.watch['watch']()
         self.assertEqual([e['reason'] for e in saved], [['io'], ['timeout', 'io']])
+
+    def test_io_snapshot_reads_storage_bytes_and_ignores_missing_or_broken_pid(self):
+        for pid in ('1', '2', '3'):
+            proc = self.home/pid
+            proc.mkdir()
+            (proc/'stat').write_text(pid + ' (a)b\nc) R ' + '0 '*18 + '500 0 0\n')
+        (self.home/'1/io').write_text('rchar: 90000\nwchar: 81000\nread_bytes: 4096\n'
+                                      'write_bytes: 8192\ncancelled_write_bytes: 1024\n')
+        (self.home/'2/io').write_text('read_bytes: bad\n')
+        with patch('os.scandir', return_value=os.scandir(self.home)):
+            procs, total, groups = self.watch['io_snapshot'](self.home/'no-device')
+        self.assertEqual(total, 3)
+        self.assertEqual(procs, {(1, 500): ('a_b_c', 4096, 8192, 1024)})
+        self.assertEqual(groups, {})
+
+    def test_io_groups_match_root_device_and_skip_missing_data(self):
+        device = self.home/'sda'
+        device.mkdir()
+        (device/'dev').write_text('8:0\n')
+        (self.home/'io.stat').write_text('8:01 rbytes=99 wbytes=99\n253:0 rbytes=90 wbytes=90\n'
+                                        '8:0 wbytes=15 rios=42 rbytes=3\n')
+        self.scope['CGROUPS'] = {'user': self.home, 'system': self.home/'missing'}
+        self.assertEqual(self.watch['io_groups'](device), {'user': (3, 15)})
+        (self.home/'io.stat').write_text('8:0 rios=3\n')
+        self.assertEqual(self.watch['io_groups'](device), {})
+
+    def test_io_watch_resets_after_suspend_and_preserves_exited_process(self):
+        saved = []
+        ticks = iter(range(5))
+        counts = iter([0, 1000000, 2000000, 2004096, None])
+
+        def sample(*_):
+            t = next(ticks)
+            return dict(ts=str(t), t=t, boot=t + 500*(t >= 2), total=t*1000, idle=t*700,
+                        io=400000*(t == 4), cpu=0, memory=0, avail=1000, swap=12)
+
+        def snapshot(_):
+            n = next(counts)
+            return ({(5, 1): ('writer', 0, n, 0)} if n is not None else {}, 1, {})
+
+        self.scope.update(live_socket=lambda: ('socket', 7), sample=sample,
+                          hardware=lambda: (None, None, self.home/'sda/stat'), io_snapshot=snapshot,
+                          proc_table=lambda: (0, {}), save=saved.append, kernel=lambda: [],
+                          processes=lambda *_: {}, probe=lambda _: .1)
+        with patch('time.sleep'), patch('signal.signal'), self.assertRaises(StopIteration):
+            self.watch['watch']()
+        self.assertEqual(len(saved), 1)
+        disk = saved[0]['disk_io']
+        self.assertEqual([frame['ts'] for frame in disk['history']], ['3', '4'])
+        self.assertEqual(disk['history'][-1]['rows'], [])
+        self.assertEqual(disk['window_ms'], 2000)
+        self.assertEqual(disk['top'][0]['write_bytes'], 4096)
+
+    def test_io_report_ranks_full_window_and_works_with_legacy_events(self):
+        frames = []
+        for i in range(6):
+            rows = [dict(pid=10*i+j, start_ticks=1, name='reader', read_bytes=8192,
+                         write_bytes=0, cancelled_write_bytes=0) for j in range(6)]
+            rows.append(dict(pid=99, start_ticks=2, name='regular', read_bytes=4096,
+                             write_bytes=0, cancelled_write_bytes=0))
+            frames.append(dict(ts=f'2026-01-01T00:00:0{i}.000', interval_ms=1000,
+                               readable=7, total=9, groups={}, rows=rows))
+        disk = self.watch['io_report'](Path('sda'), frames)
+        self.assertEqual(disk['intervals'], 5)
+        self.assertEqual(disk['top'][0]['read_bytes'], 5*4096)
+        self.assertEqual(len(disk['history'][0]['rows']), 3)
+        event = dict(time='now', reason=['io'], samples=[dict(io_psi_ms=300)]*5 + [
+            dict(io_psi_ms=400, disk_read=1, disk_write=2, disk_busy_ms=300, commit_ms=800)])
+        self.watch['save'](event)
+        with patch('sys.stdout', new_callable=io.StringIO) as out:
+            self.watch['cli']('io')
+            self.assertIn('ещё нет счётчиков', out.getvalue())
+        self.watch['save'](dict(event, disk_io=disk))
+        with patch('sys.stdout', new_callable=io.StringIO) as out:
+            self.watch['cli']('io')
+            self.assertIn('regular (99) 20.0 КиБ', out.getvalue())
+            self.assertIn('Btrfs 800 мс', out.getvalue())
+            self.assertEqual(out.getvalue().count('доступно PID 7/9'), 6)
+
+    def test_report_limit_keeps_latest_io_and_summary(self):
+        history = [dict(ts=str(i), rows=['я'*2000]) for i in range(20)]
+        path = self.watch['save'](dict(disk_io=dict(history=history, top=['writer'])))
+        self.assertLessEqual(path.stat().st_size, 65536)
+        disk = json.loads(path.read_bytes())['disk_io']
+        self.assertEqual(disk['history'][-1]['ts'], '19')
+        self.assertEqual(disk['top'], ['writer'])
 
 
 class Install(unittest.TestCase):
