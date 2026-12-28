@@ -14,6 +14,7 @@ SESSION_RENDERER="$ROOT/session/render-session.py"
 SESSION_TARGET="/usr/share/wayland-sessions/end4-portable.desktop"
 SESSION_LAUNCHER="$SOURCE_HOME/.local/bin/start-end4-hyprland"
 FISH_ALIAS_SOURCE="$SOURCE_HOME/.config/fish/conf.d/end4-git-aliases.fish"
+WAYWALLEN_COMPAT=".local/lib/waywallen-0.7.1-hyprland/hyprctl"
 ORIGINAL_HOME="/home/injurka"
 
 VICINAE_PLUGIN=".local/opt/vicinae/end4/generic/libend4bridge.so"
@@ -121,6 +122,10 @@ if [[ ! -d "$SOURCE_HOME/.config/hypr" || ! -d "$SOURCE_HOME/.config/quickshell/
   echo "Incomplete snapshot: configs, Fish Git aliases, Maple Mono font/license, session template, renderer, or executable launcher is missing." >&2
   exit 1
 fi
+if [[ ! -x "$SOURCE_HOME/$WAYWALLEN_COMPAT" || ! -x "$SOURCE_HOME/.config/quickshell/ii/scripts/waywallen.sh" ]]; then
+  echo "Incomplete snapshot: missing executable Waywallen launcher or compatibility helper." >&2
+  exit 1
+fi
 if ! compgen -G "$FONT_SOURCE/*.ttf" >/dev/null; then
   echo "Incomplete snapshot: Maple Mono TTF files are missing." >&2
   exit 1
@@ -139,6 +144,7 @@ fi
 SNAPSHOT_FILES=(
   .config/hypr .config/quickshell/ii .config/illogical-impulse/config.json
   .config/systemd/user/voice-assistant.service .config/fish/conf.d/end4-git-aliases.fish
+  "$WAYWALLEN_COMPAT"
   Wallpapers .local/bin/start-end4-hyprland
 )
 python3 "$ROOT/snapshot.py" "$SOURCE_HOME" "$HOME" "$ORIGINAL_HOME" "${SNAPSHOT_FILES[@]}"
@@ -254,6 +260,9 @@ if [[ "$MODE" == "full" ]]; then
   (cd "$upstream" && ./setup install)
   if [[ "$(fc-match -f '%{family[0]}' Inter)" != Inter ]]; then
     sudo pacman -S --needed inter-font
+  fi
+  if [[ ! -x /usr/bin/jq ]]; then
+    sudo pacman -S --needed jq
   fi
   python3 "$ROOT/waywallen/install.py"
   bash "$ROOT/vicinae/install.sh"

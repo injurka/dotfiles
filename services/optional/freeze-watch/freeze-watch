@@ -1,0 +1,282 @@
+#!/usr/bin/python3 -I
+"""Lightweight Hyprland stall recorder. All sample history stays in RAM until a trigger."""
+import datetime as dt
+import collections, json, os, re, signal, socket, subprocess, sys, tempfile, time
+from pathlib import Path
+
+STATE = Path.home()/'.local/state/freeze-watch'
+UNIT = 'freeze-watch.service'
+HZ = os.sysconf('SC_CLK_TCK')
+PAGE = os.sysconf('SC_PAGE_SIZE')
+MIB = 1024**2
+KEEP = 24
+COOLDOWN = 120
+MANUAL = False
+LABELS = {'manual':'ручная отметка', 'ipc':'долгий ответ Hyprland', 'timeout':'тайм-аут Hyprland',
+          'scheduling':'пауза в работе службы', 'memory':'ожидание памяти', 'io':'ожидание ввода-вывода',
+          'cpu':'очередь процессора'}
+def read(p):
+    with open(p, errors='replace') as f: return f.read().strip()
+def number(p,default=0):
+    try: return int(read(p))
+    except (OSError,ValueError): return default
+def now():
+    return dt.datetime.now().astimezone().isoformat(timespec='milliseconds')
+def live_socket():
+    base=Path('/run/user')/str(os.getuid())/'hypr'
+    sig=os.environ.get('HYPRLAND_INSTANCE_SIGNATURE','')
+    dirs=[base/sig] if re.fullmatch('[a-zA-Z0-9_]+',sig) else []
+    dirs.extend(d for d in base.glob('*') if d not in dirs)
+    for d in dirs:
+        try:
+            pid=int(read(d/'hyprland.lock').splitlines()[0])
+            p=d/'.socket.sock'
+            if read(f'/proc/{pid}/comm')=='Hyprland' and p.is_socket() and p.stat().st_uid==os.getuid():
+                return p,pid
+        except (ValueError,IndexError,OSError): pass
+    return None,0
+def probe(p):
+    if not p: return None
+    t=time.monotonic()
+    try:
+        with socket.socket(socket.AF_UNIX) as s:
+            s.settimeout(.75)
+            s.connect(str(p))
+            s.sendall(b'j/version')
+            if not s.recv(4096): return None
+        return round((time.monotonic()-t)*1000,2)
+    except TimeoutError: return 'timeout'
+    except OSError: return None
+
+def hardware():
+    gpu=max(Path('/sys/class/drm').glob('card[0-9]*/device'),key=lambda p:number(p/'mem_info_vram_total'),default=None)
+    mount=next((x for x in read('/proc/self/mounts').splitlines() if x.split()[1]=='/'),'')
+    dev=Path(mount.split()[0]).name if mount else ''
+    fs=next(Path('/sys/fs/btrfs').glob('*/devices/'+dev),None) if dev else None
+    part=Path('/sys/class/block')/dev
+    disk=part.resolve().parent if (part/'partition').exists() else part
+    return gpu,fs.parent.parent/'commit_stats' if fs else None,disk/'stat'
+
+def sample(hw, pid):
+    gpu,fs,disk=hw
+    t=time.monotonic()
+    out={'ts':now(),'t':t,'boot':time.clock_gettime(time.CLOCK_BOOTTIME)}
+    cpu=list(map(int,read('/proc/stat').splitlines()[0].split()[1:9]))
+    out.update(total=sum(cpu),idle=cpu[3]+cpu[4],iowait=cpu[4])
+    for n in ('cpu','memory','io'):
+        vals=read('/proc/pressure/'+n).splitlines()
+        out[n]=int(vals[0 if n=='cpu' else -1].split('total=')[1])
+    vm={s.split()[0]:int(s.split()[1]) for s in read('/proc/vmstat').splitlines() if s.startswith(('pswpin ','pswpout ','pgmajfault '))}
+    out.update(vm)
+    m={s.split(':')[0]:int(s.split()[1]) for s in read('/proc/meminfo').splitlines() if s.startswith(('MemAvailable:', 'SwapFree:', 'SwapTotal:'))}
+    out.update(avail=m['MemAvailable']//1024, swap=(m['SwapTotal']-m['SwapFree'])//1024)
+    if gpu:
+        out.update(vram=number(gpu/'mem_info_vram_used')//MIB,gtt=number(gpu/'mem_info_gtt_used')//MIB,
+                   gpu=number(gpu/'gpu_busy_percent',-1))
+    try:
+        if fs:
+            c=dict(x.split() for x in read(fs).splitlines())
+            out.update(commits=int(c['commits']),last_ms=int(c['last_commit_ms']))
+        s=list(map(int,read(disk).split()))
+        out.update(busy=s[9],rd=s[2],wr=s[6])
+    except (OSError,ValueError,IndexError,KeyError): pass
+    if pid:
+        try: out['h_faults']=int(read(f'/proc/{pid}/stat').rsplit(')',1)[1].split()[9])
+        except (OSError,IndexError,ValueError): pass
+    return out
+
+def delta(a,b,lat):
+    sec=max(.001,b['t']-a['t'])
+    def inc(k): return max(0,b.get(k,0)-a.get(k,b.get(k,0)))
+    row={k:b[k] for k in ('ts','avail','swap','gpu','vram','gtt') if k in b}
+    row.update(interval_ms=round(sec*1000),hypr_ms=lat,
+               cpu_pct=round(100*(1-inc('idle')/max(1,inc('total'))),1),
+               iowait_pct=round(100*inc('iowait')/max(1,inc('total')),1),
+               faults=inc('pgmajfault'),hypr_faults=inc('h_faults'),
+               swap_in=round(inc('pswpin')*PAGE/MIB,1),swap_out=round(inc('pswpout')*PAGE/MIB,1),
+               disk_busy_ms=inc('busy'),disk_read=round(inc('rd')/2048,1),disk_write=round(inc('wr')/2048,1))
+    if inc('commits'): row['commit_ms']=b['last_ms']
+    for k in ('memory','io','cpu'): row[k+'_psi_ms']=round(inc(k)/1000,1)
+    return row
+
+def triggers(r):
+    reasons=[]
+    if r['hypr_ms']=='timeout': reasons.append('timeout')
+    elif (r['hypr_ms'] or 0)>=250: reasons.append('ipc')
+    if r['interval_ms']>=1750: reasons.append('scheduling')
+    for k,threshold in (('memory',150),('io',250),('cpu',650)):
+        if r[k+'_psi_ms']>=threshold: reasons.append(k)
+    return reasons
+
+def proc_table():
+    out={}
+    for pid in os.listdir('/proc'):
+        if not pid.isdigit():continue
+        try:
+            stat=read('/proc/'+pid+'/stat')
+            head,tail=stat.rsplit(')',1)
+            fields=tail.split()
+            name=re.sub(r'[^\w .+:-]','_',head.split('(',1)[1])[:24]
+            out[(int(pid),fields[19])]=(name,int(fields[11])+int(fields[12]),int(fields[9]),int(fields[21])*PAGE//MIB,fields[0])
+        except (ValueError,OSError,IndexError): pass
+    return time.monotonic(),out
+
+def gpu_clients(procs):
+    clients=set()
+    used=collections.defaultdict(lambda:[0,0])
+    for pid,_ in procs:
+        root=f'/proc/{pid}'
+        try:
+            if os.stat(root).st_uid!=os.getuid():continue
+            for fd in os.listdir(root+'/fd'):
+                try:
+                    if not os.readlink(root+'/fd/'+fd).startswith('/dev/dri/'):continue
+                    info=dict(x.split(':',1) for x in read(root+'/fdinfo/'+fd).splitlines() if x.startswith('drm-') and ':' in x)
+                    key=(info.get('drm-pdev'),info.get('drm-client-id'))
+                    if not key[1] or key in clients: continue
+                    clients.add(key)
+                    for i,k in enumerate(('vram','gtt')):
+                        used[pid][i]+=int(info.get('drm-resident-'+k,'0').split()[0])//1024
+                except (ValueError,IndexError,OSError): pass
+        except OSError: pass
+    return used
+
+def processes(a,b):
+    sec=max(.01,b[0]-a[0])
+    g=gpu_clients(b[1])
+    rows=[]
+    for key,(name,cpu,faults,rss,state) in b[1].items():
+        pid=key[0]
+        old=a[1].get(key)
+        vram,gtt=g.get(pid,(0,0))
+        swap=0
+        try:
+            for line in read(f'/proc/{pid}/status').splitlines():
+                if line.startswith('VmSwap:'):
+                    swap=int(line.split()[1])//1024
+                    break
+        except (OSError,ValueError,IndexError): pass
+        rows.append(dict(pid=pid,name=name,state=state,rss=rss,swap=swap,vram=vram,gtt=gtt,
+                         cpu_pct=round(max(0,cpu-old[1])*100/(HZ*sec),1) if old else 0,
+                         faults=max(0,faults-old[2]) if old else 0))
+    keep={x['pid']:x for x in rows if x['name']=='Hyprland'}
+    for metric in ('cpu_pct','rss','swap','vram','gtt','faults'):
+        for r in sorted(rows,key=lambda x:-x[metric])[:6]:
+            if r[metric]>0:keep[r['pid']]=r
+    for r in [r for r in rows if r['state']=='D'][:8]:keep[r['pid']]=r
+    return {'interval_s':round(sec,2),'top':list(keep.values())}
+
+# Keep only categories and timestamps. Do not retain kernel message bodies.
+KERNEL={'discard':r'\(DISCARD\)','disk_error':r'I/O error|critical target error|Buffer I/O',
+        'btrfs':r'BTRFS (error|warning|critical)', 'gpu':r'amdgpu.*(reset|timeout|fault|hang)|GPU reset|ring .*timeout|flip_done timed out',
+        'oom':r'oom-kill|Out of memory|Killed process [0-9]', 'usb':r'reset SuperSpeed|USB disconnect|uas_eh_',
+        'stall':r'blocked for more than|soft lockup|hard LOCKUP|rcu.*stall'}
+def kernel():
+    try:
+        p=subprocess.run(['/usr/bin/journalctl','--no-pager','-q','-k','-b','--since=-45s','-n','80','-o','json',
+              '--output-fields=MESSAGE'],
+              stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=3,text=True,errors='replace')
+        if p.returncode:return None
+        out=[]
+        for line in p.stdout.splitlines():
+            v=json.loads(line)
+            for k,pattern in KERNEL.items():
+                if re.search(pattern,str(v.get('MESSAGE','')),re.I):
+                    out.append([int(v['__REALTIME_TIMESTAMP'])//1000,k])
+                    break
+        return out
+    except (OSError,ValueError,KeyError,subprocess.TimeoutExpired):return None
+
+def reports():
+    return sorted(STATE.glob('event-*.json'),reverse=True)
+def save(event):
+    body=json.dumps(event,ensure_ascii=False,indent=1)
+    if len(body.encode())>64*1024: raise ValueError('report exceeds size limit')
+    STATE.mkdir(mode=0o700,parents=True,exist_ok=True)
+    name=STATE/('event-'+dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')+'.json')
+    with tempfile.NamedTemporaryFile(mode='w',dir=STATE,delete=False) as f:
+        f.write(body)
+    os.replace(f.name,name)
+    for old in reports()[KEEP:]:old.unlink(missing_ok=True)
+    return name
+
+def ask_mark(*args):
+    global MANUAL
+    MANUAL=True
+
+def watch():
+    global MANUAL
+    signal.signal(signal.SIGUSR1,ask_mark)
+    buf=collections.deque(maxlen=20)
+    p,pid=live_socket()
+    hw=hardware()
+    prev=sample(hw,pid)
+    table=proc_table()
+    last={'pressure':-1e9,'desktop':-1e9}
+    while True:
+        time.sleep(max(.05,prev['t']+1-time.monotonic()))
+        if not p:p,pid=live_socket()
+        latency=probe(p)
+        if latency is None:p,pid=None,0
+        curr=sample(hw,pid)
+        # CLOCK_MONOTONIC excludes sleep, CLOCK_BOOTTIME includes it.
+        if (curr['boot']-prev['boot'])-(curr['t']-prev['t'])>.5:
+            prev=curr
+            buf.clear()
+            table=proc_table()
+            continue
+        row=delta(prev,curr,latency)
+        prev=curr
+        buf.append(row)
+        why=triggers(row)
+        category='desktop' if set(why).intersection(('timeout','ipc','scheduling')) else 'pressure'
+        if MANUAL or (why and curr['t']-last[category]>=COOLDOWN):
+            if MANUAL:why=['manual']+why
+            MANUAL=False
+            recent=proc_table()
+            event={'time':row['ts'],'reason':why,'samples':list(buf),
+                   'processes':processes(table,recent),'kernel':kernel()}
+            save(event)
+            if why!=['manual']:last[category]=curr['t']
+            table=recent
+            prev=sample(hw,pid)
+        elif curr['t']-table[0]>=6:
+            table=proc_table()
+
+def cli(cmd):
+    if cmd=='watch':return watch()
+    if cmd=='mark':
+        before=reports()[:1]
+        subprocess.run(['/usr/bin/systemctl','--user','kill','--kill-whom=main','--signal=SIGUSR1',UNIT],check=True)
+        for _ in range(70):
+            time.sleep(.1)
+            if reports()[:1]!=before:break
+        else:raise SystemExit('Запись не подтверждена. Проверьте состояние службы.')
+        cmd='last'
+    if cmd=='status':
+        p,pid=live_socket()
+        print('Hyprland, PID',pid,'· ответ, мс',probe(p))
+        print('Записей',len(reports()),'из',KEEP,'·',STATE)
+        return subprocess.call(['/usr/bin/systemctl','--user','is-active',UNIT])
+    if cmd in ('last','list'):
+        files=reports()
+        if not files:print('Записей пока нет.');return
+        for f in files if cmd=='list' else files[:1]:
+            e=json.loads(f.read_text())
+            print(e['time'],'·',', '.join(LABELS[s] for s in e['reason']))
+            if cmd=='list':continue
+            row=e['samples'][-1]
+            print('Hyprland, мс',row['hypr_ms'],'· CPU, %',row['cpu_pct'],'· GPU, %',row.get('gpu'))
+            print('МиБ · доступно ОЗУ',row['avail'],'· занято VRAM',row.get('vram'),'· подкачка',row['swap'])
+            print('Ожидание, мс · память',row['memory_psi_ms'],'· ввод-вывод',row['io_psi_ms'])
+            for metric,label in [('cpu_pct','CPU, %'),('rss','ОЗУ, МиБ'),('vram','VRAM по клиентам, МиБ'),('faults','Страницы с подгрузкой')]:
+                top=sorted(e['processes']['top'],key=lambda x:-x[metric])[:4]
+                print(label,'·',', '.join(f"{r['name']} ({r['pid']}) {r[metric]}" for r in top if r[metric]))
+            print('События ядра',e['kernel'] if e['kernel'] is not None else 'нет доступа')
+            print(f)
+        return
+    raise SystemExit('freeze-watch [status | list | last | mark]')
+
+if __name__=='__main__':
+    os.umask(0o077)
+    sys.exit(cli(sys.argv[1] if len(sys.argv)==2 else 'status'))

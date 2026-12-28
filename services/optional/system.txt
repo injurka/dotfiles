@@ -1,3 +1,5 @@
 AmneziaVPN.service
 cachyos-rate-mirrors.timer
+hyprland-memory-low.path
+hyprland-memory-low.service
 zapret_discord_youtube.service

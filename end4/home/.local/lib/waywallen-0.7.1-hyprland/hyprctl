@@ -1,0 +1,24 @@
+#!/usr/bin/bash
+# Only the Waywallen 0.7.1 layer-shell watcher requires numeric workspace IDs.
+# Hyprland 0.57 omits them for special workspaces. Do not change global PATH.
+set -o pipefail
+if [[ -x /usr/bin/jq && -r /proc/$PPID/comm ]] &&
+   [[ $(<"/proc/$PPID/comm") == waywallen-layer* && $# == 2 ]]; then
+    case "$*" in
+        'clients -j'|'-j clients')
+            /usr/bin/hyprctl "$@" | /usr/bin/jq -c '
+                map(if (.workspace.id | type) == "number" then .
+                    else .workspace.id = -2147483647 end)'
+            exit $?
+            ;;
+        'monitors -j'|'-j monitors')
+            /usr/bin/hyprctl "$@" | /usr/bin/jq -c '
+                map(.activeWorkspace.id //= -2147483646 |
+                    if (.specialWorkspace | type) == "object" then
+                        .specialWorkspace.id //= (if .specialWorkspace.type == "special" then -2147483647 else -2147483648 end)
+                    else . end)'
+            exit $?
+            ;;
+    esac
+fi
+exec /usr/bin/hyprctl "$@"

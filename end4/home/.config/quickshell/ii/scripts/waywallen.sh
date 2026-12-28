@@ -48,9 +48,13 @@ is_installed() {
 }
 
 open_waywallen() {
-    local appimage
+    local appimage compat="$HOME/.local/lib/waywallen-0.7.1-hyprland"
 
     if appimage="$(find_appimage)"; then
+        # Only the pinned build needs numeric IDs for Hyprland special workspaces.
+        if [[ "${appimage##*/}" == "waywallen-0.7.1-x86_64.AppImage" && -x "$compat/hyprctl" ]]; then
+            export PATH="$compat:$PATH"
+        fi
         exec "$appimage" "$@"
     fi
 

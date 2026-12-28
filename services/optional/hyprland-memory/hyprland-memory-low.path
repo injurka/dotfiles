@@ -1,0 +1,10 @@
+[Unit]
+Description=Watch local logins for Hyprland memory protection
+After=systemd-logind.service
+
+[Path]
+PathChanged=/run/systemd/sessions
+Unit=hyprland-memory-low.service
+
+[Install]
+WantedBy=multi-user.target

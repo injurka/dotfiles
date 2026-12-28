@@ -1,0 +1,123 @@
+#!/usr/bin/python3 -I
+"""Soft protection for the local Hyprland session. No background polling."""
+from pathlib import Path
+import os, re, subprocess, sys
+UID = @UID@
+LOW = 1024**3
+BASE = 'hyprland-memory-low'
+LIB = Path('/usr/local/libexec')/(BASE+'.py')
+UNITS = Path('/etc/systemd/system')
+STATE = Path('/run')/BASE
+CG = Path('/sys/fs/cgroup')
+PARENTS = ('user.slice', f'user-{UID}.slice')
+PATH_UNIT = """@PATH@"""
+SERVICE = """@SERVICE@"""
+def run(name,*args,ok=True):
+    return subprocess.run(['/usr/bin/'+name,*args],check=ok,stdout=subprocess.PIPE,text=True,
+                          env={'PATH':'/usr/bin','LC_ALL':'C','SYSTEMD_PAGER':'cat'}).stdout.strip()
+
+def group(name):
+    if name in PARENTS:
+        return '/'+ '/'.join(PARENTS[:PARENTS.index(name)+1])
+    if not re.fullmatch(r'session-[a-zA-Z0-9]+\.scope',name):
+        raise ValueError('Unexpected scope')
+    return group(PARENTS[-1])+'/'+name
+
+def matches(d):
+    return all(d.get(k)==v for k,v in {'User':str(UID),'Remote':'no','Class':'user','Type':'wayland','Desktop':'Hyprland'}.items()) and d.get('State')!='closing'
+
+def sessions():
+    result=[]
+    for row in run('loginctl','list-sessions','--no-legend','--no-pager').splitlines():
+        fields=row.split()
+        if len(fields)<2 or fields[1]!=str(UID) or not re.fullmatch('[a-zA-Z0-9]+',fields[0]): continue
+        sid=fields[0]
+        props=run('loginctl','show-session',sid,'-p','User','-p','Remote','-p','Class','-p','Type','-p','Desktop','-p','State','-p','Scope',ok=False)
+        d=dict(line.split('=',1) for line in props.splitlines() if '=' in line)
+        name='session-'+sid+'.scope'
+        if matches(d) and d.get('Scope')==name and run('systemctl','show','--value','-p','ControlGroup',name,ok=False)==group(name):
+            result.append(name)
+    return result
+
+def low(name):
+    p=CG/group(name).lstrip('/')/'memory.low'
+    return p.read_text().strip() if p.exists() else None
+
+def protect(name):
+    current=low(name)
+    if current is None: raise RuntimeError('No memory controller: '+name)
+    if current!='0':
+        if current!='max' and int(current)<LOW: raise RuntimeError('Existing nonzero MemoryLow: '+name)
+        return
+    (STATE/name).touch(mode=0o600)
+    run('systemctl','set-property','--runtime',name,'MemoryLow=1G')
+    if low(name)!=str(LOW): raise RuntimeError('Could not verify MemoryLow: '+name)
+    print(name,'MemoryLow=1G')
+
+def sync(clear=False):
+    selected=[] if clear else sessions()
+    desired=[*PARENTS,*selected] if selected else []
+    if not STATE.exists() and not desired: return
+    STATE.mkdir(mode=0o700,exist_ok=True)
+    for name in desired: protect(name)
+    for marker in sorted(STATE.iterdir(),key=lambda f:len(group(f.name)),reverse=True):
+        name=marker.name
+        if name in desired: continue
+        if low(name)==str(LOW):
+            run('systemctl','set-property','--runtime',name,'MemoryLow=0')
+            if low(name) not in ('0',None): raise RuntimeError('MemoryLow reset failed: '+name)
+        marker.unlink()
+    if clear: STATE.rmdir()
+
+def paths():
+    return {LIB:Path(__file__).read_bytes(),UNITS/(BASE+'.path'):PATH_UNIT.encode(),UNITS/(BASE+'.service'):SERVICE.encode()}
+
+def remove():
+    files=paths()
+    if any(p.is_symlink() or (p.exists() and p.read_bytes()!=data) for p,data in files.items()):
+        raise RuntimeError('Local files changed. Check manually before removing.')
+    if not LIB.exists(): return
+    run('systemctl','disable','--now',BASE+'.path',BASE+'.service')
+    sync(True)
+    for p in files: p.unlink(missing_ok=True)
+    run('systemctl','daemon-reload')
+
+def install():
+    selected=sessions()
+    if not selected: raise RuntimeError('No matching local Hyprland session')
+    files=paths()
+    if any(p.exists() or p.is_symlink() for p in [*files,STATE]) or any(run('systemctl','show','-p','LoadState','--value',BASE+s,ok=False)!='not-found' for s in ('.service','.path')):
+        raise RuntimeError('Existing units or state, refusing to overwrite')
+    for name in (*PARENTS,*selected):
+        if low(name)!='0': raise RuntimeError('Nonempty memory policy: '+name)
+    LIB.parent.mkdir(mode=0o755,exist_ok=True)
+    created=[]
+    try:
+        for p,data in files.items():
+            with p.open('xb') as f:
+                created.append(p)
+                f.write(data)
+                os.fchmod(f.fileno(),0o644)
+        run('systemd-analyze','verify',str(UNITS/(BASE+'.path')),str(UNITS/(BASE+'.service')))
+        run('systemctl','daemon-reload')
+        run('systemctl','enable','--now',BASE+'.path',BASE+'.service')
+        for name in (*PARENTS,*selected):
+            print(name,low(name))
+            if low(name)!=str(LOW): raise RuntimeError('Protection not active')
+        run('systemctl','is-active',BASE+'.path')
+    except BaseException:
+        run('systemctl','disable','--now',BASE+'.path',BASE+'.service',ok=False)
+        sync(True)
+        for p in created: p.unlink(missing_ok=True)
+        run('systemctl','daemon-reload')
+        raise
+
+if __name__=='__main__':
+    mode=sys.argv[1:] or ['status']
+    if mode==['status']:
+        for name in (*PARENTS,*sessions()): print(name,low(name))
+    elif os.geteuid()!=0: raise SystemExit('Root required')
+    elif mode==['install']: install()
+    elif mode==['sync']: sync()
+    elif mode==['remove']: remove()
+    else: raise SystemExit('status | install | sync | remove')

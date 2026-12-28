@@ -47,6 +47,7 @@ class TransferTests(unittest.TestCase):
             self.assertFalse(list(self.ii.rglob('__pycache__')))
             self.assertEqual(agenda.read_text(), 'local events')
             self.assertTrue((self.ii/'scripts/waywallen.sh').stat().st_mode & 0o111)
+            self.assertTrue((self.home/'.local/lib/waywallen-0.7.1-hyprland/hyprctl').stat().st_mode & 0o111)
             self.assertTrue((self.ii/'assets/icons/google-gemini-symbolic.svg').is_symlink())
             self.assertTrue((self.ii/'assets/icons/google-gemini-symbolic.svg').is_file())
             self.assertIn('scale = 1.25', (self.home/'.config/hypr/monitors.lua').read_text())

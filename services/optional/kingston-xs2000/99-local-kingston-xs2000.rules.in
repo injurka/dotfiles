@@ -1,0 +1,2 @@
+# Kingston XS2000, только системный SSD
+ACTION=="add|change", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd*", ENV{ID_USB_VENDOR_ID}=="0951", ENV{ID_USB_MODEL_ID}=="176b", ENV{ID_USB_SERIAL_SHORT}=="@SERIAL@", ATTR{queue/rotational}="0", ATTR{queue/scheduler}="mq-deadline", ATTR{queue/discard_max_bytes}="0"

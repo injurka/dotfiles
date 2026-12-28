@@ -75,8 +75,9 @@ def validate(root=ROOT):
 
     # Check only maintained guides. Do not descend into personal or generated directories.
     guides = {root / "readme.md", root / "AGENTS.md", skills / "readme.md", skills / "catalog.md"}
-    for folder in ("packages", "development", "services", "services/optional/hindsight", "refind", "end4"):
+    for folder in ("packages", "development", "services", "refind", "end4"):
         guides.update((root / folder).glob("*.md"))
+    guides.update((root / "services/optional").glob("*/readme.md"))
     guides.update(entries)
     references = {ref for entry in entries for ref in (entry.parent / "references").rglob("*.md")}
     graph = {}

@@ -24,7 +24,7 @@ python3 skills/codex.py index    # проверить видимость в те
 | [Hyprland и end-4](end4/readme.md) | Перенести Quickshell, настройки, обои, Maple Mono и Wayland-сессию |
 | [Разработка](development/readme.md) | Восстановить Node.js, Bun, Rust, Python, CLI и расширения VS Code |
 | [Навыки агентов](skills/readme.md) | Подключить фронтенд, бэкенд и пульт в Codex, восстановить Hermes и Kanban |
-| [Службы](services/readme.md) | Сверить системный и пользовательский автозапуск systemd |
+| [Службы](services/readme.md) | Сверить автозапуск systemd, подключить защиту памяти Hyprland, выгрузку вкладок Zen и диагностику фризов |
 | [rEFInd](refind/readme.md) | Подключить тему Nocturne к уже установленному rEFInd |
 
 ## Быстрая проверка
@@ -67,6 +67,14 @@ python3 skills/codex.py index    # проверить видимость в те
 5. Если используется rEFInd, подключи [тему Nocturne](refind/readme.md).
    Другие загрузчики можно оставить без изменений.
 
+## Отзывчивость рабочего стола
+
+В новый профиль [Waywallen](end4/readme.md#живые-обои) входит автопауза.
+После входа в Hyprland можно отдельно установить [мягкую защиту памяти](services/optional/hyprland-memory/readme.md)
+и [регистратор задержек](services/optional/freeze-watch/readme.md).
+Для [выгрузки вкладок Zen](services/optional/zen-memory/readme.md) нужен
+уже созданный профиль. Переносить его содержимое между компьютерами не требуется.
+
 ## Уже работающий end-4 после clone или pull
 
 Используй [процедуру обновления](end4/skills/end4-update-active-config/SKILL.md)
@@ -81,6 +89,9 @@ python3 skills/codex.py index    # проверить видимость в те
 [порядок обновления пресета](packages/readme.md#обновить-пресет-на-исходном-пк).
 
 ## Только для исходного ПК
+
+[Шаблон Kingston XS2000](services/optional/kingston-xs2000/readme.md) хранится
+отдельно. Он не применяется автоматически. Балансировка Btrfs не входит в установку.
 
 Сохранённый профиль DP-1 использует 10 бит и Display P3 в SDR.
 При переносе установщик выбирает режим экрана автоматически.

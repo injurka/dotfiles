@@ -1,0 +1,23 @@
+[Unit]
+Description=Local Hyprland stall recorder
+PartOf=graphical-session.target
+After=graphical-session-pre.target
+StartLimitIntervalSec=120
+StartLimitBurst=4
+
+[Service]
+Type=exec
+ExecStart=%h/.local/bin/freeze-watch watch
+Restart=on-failure
+RestartSec=10
+UMask=0077
+NoNewPrivileges=yes
+Nice=5
+IOSchedulingClass=idle
+MemoryMax=128M
+TasksMax=8
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+
+[Install]
+WantedBy=graphical-session.target
