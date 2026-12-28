@@ -18,8 +18,8 @@ WAYWALLEN_COMPAT=".local/lib/waywallen-0.7.1-hyprland/hyprctl"
 ORIGINAL_HOME="/home/injurka"
 
 VICINAE_PLUGIN=".local/opt/vicinae/end4/generic/libend4bridge.so"
+VICINAE_CONFIG=".config/vicinae/config.json"
 VICINAE_FILES=(
-  ".config/vicinae/config.json"
   ".config/vicinae/settings.json"
   ".config/matugen/templates/vicinae.toml"
   ".config/systemd/user/vicinae.service"
@@ -130,7 +130,7 @@ if ! compgen -G "$FONT_SOURCE/*.ttf" >/dev/null; then
   echo "Incomplete snapshot: Maple Mono TTF files are missing." >&2
   exit 1
 fi
-for relative in "${VICINAE_FILES[@]}"; do
+for relative in "$VICINAE_CONFIG" "${VICINAE_FILES[@]}"; do
   [[ -s "$SOURCE_HOME/$relative" ]] || { echo "Missing Vicinae snapshot file: $relative" >&2; exit 1; }
 done
 
@@ -144,9 +144,14 @@ fi
 SNAPSHOT_FILES=(
   .config/hypr .config/quickshell/ii .config/illogical-impulse/config.json
   .config/systemd/user/voice-assistant.service .config/fish/conf.d/end4-git-aliases.fish
-  "$WAYWALLEN_COMPAT"
+  "$WAYWALLEN_COMPAT" "$VICINAE_CONFIG"
   Wallpapers .local/bin/start-end4-hyprland
 )
+# Only wrap the system ripgrep. Respect an existing local executable or link.
+if [[ -x /usr/bin/rg && -x /usr/bin/ionice && -x /usr/bin/nice &&
+      ! -e "$HOME/.local/bin/rg" && ! -L "$HOME/.local/bin/rg" ]]; then
+  SNAPSHOT_FILES+=(.local/bin/rg)
+fi
 python3 "$ROOT/snapshot.py" "$SOURCE_HOME" "$HOME" "$ORIGINAL_HOME" "${SNAPSHOT_FILES[@]}"
 if [[ -L "$HOME/.config/hypr/monitors.lua" ]]; then
   echo "Refusing to write through a symlink: $HOME/.config/hypr/monitors.lua" >&2

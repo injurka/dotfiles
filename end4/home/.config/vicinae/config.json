@@ -6,6 +6,54 @@
     "enabled": false
   },
   "providers": {
+    "files": {
+      "preferences": {
+        "excludedIndexingPaths": [
+          "/home/injurka/.codex/.tmp",
+          "/home/injurka/.codex/cache",
+          "/home/injurka/.codex/shell_snapshots",
+          "/home/injurka/.codex/thread-writer-locks",
+          "/home/injurka/.codex/tmp",
+          "/home/injurka/.codex/turn-diff-snapshots",
+          "/home/injurka/.config/Code/User/History",
+          "/home/injurka/.config/Codex",
+          "/home/injurka/.config/discord",
+          "/home/injurka/.config/google-chrome",
+          "/home/injurka/.config/zen",
+          "/home/injurka/.hermes/cache",
+          "/home/injurka/.hermes/hermes-agent/.build",
+          "/home/injurka/.hermes/installs",
+          "/home/injurka/.hermes/profiles/deepseek/cache",
+          "/home/injurka/.hermes/profiles/swarm-pumper/cache",
+          "/home/injurka/.hermes/tools",
+          "/home/injurka/.local/share/Steam/appcache",
+          "/home/injurka/.local/share/Steam/compatibilitytools.d",
+          "/home/injurka/.local/share/Steam/config",
+          "/home/injurka/.local/share/Steam/controller_base",
+          "/home/injurka/.local/share/Steam/depotcache",
+          "/home/injurka/.local/share/Steam/logs",
+          "/home/injurka/.local/share/Steam/package",
+          "/home/injurka/.local/share/Steam/steamapps",
+          "/home/injurka/.local/share/Steam/steamrt32",
+          "/home/injurka/.local/share/Steam/steamrt64",
+          "/home/injurka/.local/share/Steam/steamui",
+          "/home/injurka/.local/share/Steam/ubuntu12_32",
+          "/home/injurka/.local/share/Steam/ubuntu12_64",
+          "/home/injurka/.local/share/icons",
+          "/home/injurka/.local/share/themes",
+          "/home/injurka/.local/share/umu",
+          "/home/injurka/.local/share/uv",
+          "/home/injurka/.local/share/vicinae",
+          "/home/injurka/.local/state/end4-transfer-backups",
+          "/home/injurka/.local/state/end4-update",
+          "/home/injurka/.local/state/freeze-watch",
+          "/home/injurka/.local/state/ii",
+          "/home/injurka/.local/state/quickshell",
+          "/home/injurka/.nuget/packages",
+          "/home/injurka/.vscode/extensions"
+        ]
+      }
+    },
     "clipboard": {
       "preferences": {
         "monitoring": false

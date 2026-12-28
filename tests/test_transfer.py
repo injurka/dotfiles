@@ -1,4 +1,5 @@
 """Exercise the actual end-4 config transfer in a disposable HOME."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -52,10 +53,30 @@ class TransferTests(unittest.TestCase):
             self.assertTrue((self.ii/'assets/icons/google-gemini-symbolic.svg').is_file())
             self.assertIn('scale = 1.25', (self.home/'.config/hypr/monitors.lua').read_text())
             self.assertTrue((self.home/'.local/bin/start-end4-hyprland').stat().st_mode & 0o111)
+            settings = json.loads((self.home/'.config/vicinae/config.json').read_text())
+            excluded = settings['providers']['files']['preferences']['excludedIndexingPaths']
+            self.assertIn(str(self.home/'.local/share/Steam/appcache'), excluded)
+            self.assertTrue(all(Path(item).is_relative_to(self.home) for item in excluded))
+            for name in ('Documents', 'work', 'my', '.codex/worktrees', '.local/share/Steam/userdata'):
+                self.assertFalse(any((self.home/name).is_relative_to(item) for item in excluded))
+            if all(os.access('/usr/bin/'+exe, os.X_OK) for exe in ('rg', 'nice', 'ionice')):
+                wrapper = self.home/'.local/bin/rg'
+                self.assertTrue(os.access(wrapper, os.X_OK))
+                result = subprocess.run([wrapper, '-F', '--', 'a b'], input='a b\nc\n',
+                                        capture_output=True, text=True, env=self.env)
+                self.assertEqual((result.returncode, result.stdout), (0, 'a b\n'))
         backups = list((self.home/'.local/state/end4-transfer-backups').iterdir())
         self.assertEqual(len(backups), 2)
         for backup in backups:
             self.assertEqual((backup/archive.relative_to(self.home)).read_bytes(), local)
+
+    def test_existing_rg_is_preserved(self):
+        wrapper = self.home/'.local/bin/rg'
+        wrapper.parent.mkdir(parents=True)
+        wrapper.write_text('custom local rg')
+        proc = self.install()
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(wrapper.read_text(), 'custom local rg')
 
     def test_filter_and_adaptation_use_only_snapshot_files(self):
         source = self.external/'config'
